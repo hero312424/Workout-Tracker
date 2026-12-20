@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Workout Tracker | Architecture Overview</title>
+  <style>
+    :root {
+      --bg-light: #f6f6f8;
+      --bg-dark: #111113;
+      --card-light: #ffffff;
+      --card-dark: #1b1b1f;
+      --surface-light: #efeff4;
+      --surface-dark: #25252b;
+      --border-light: #e0e1ea;
+      --border-dark: #303038;
+      --text-light: #18181c;
+      --text-dark: #ececf2;
+      --muted-light: #646572;
+      --muted-dark: #9c9eac;
+      --focus-light: #ea580c;
+      --focus-dark: #fb923c;
+      --scroll-thumb-light: #828493;
+      --scroll-thumb-dark: #6b6d7a;
+      --scroll-track-light: #ececf2;
+      --scroll-track-dark: #17171b;
+
+      --bg: var(--bg-light);
+      --card: var(--card-light);
+      --surface: var(--surface-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --focus: var(--focus-light);
+      --scroll-thumb: var(--scroll-thumb-light);
+      --scroll-track: var(--scroll-track-light);
+
+      @media (prefers-color-scheme: dark) {
+        --bg: var(--bg-dark);
+        --card: var(--card-dark);
+        --surface: var(--surface-dark);
+        --border: var(--border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --focus: var(--focus-dark);
+        --scroll-thumb: var(--scroll-thumb-dark);
+        --scroll-track: var(--scroll-track-dark);
+      }
+
+      @supports (color: light-dark(white, black)) {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --card: light-dark(var(--card-light), var(--card-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --focus: light-dark(var(--focus-light), var(--focus-dark));
+        --scroll-thumb: light-dark(var(--scroll-thumb-light), var(--scroll-thumb-dark));
+        --scroll-track: light-dark(var(--scroll-track-light), var(--scroll-track-dark));
+      }
+
+      color-scheme: light dark;
+      accent-color: var(--focus);
+      scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100dvh; display: grid; place-items: center;
+    }
+    .board { width: min(1160px, 100%); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 780px) { .board { grid-template-columns: 1fr; } }
+
+    .zone { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .zone-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .zone-title { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+    .zone-badge { font-size: 0.72rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+
+    .tile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .tile {
+      appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      border-radius: 14px; padding: 12px 13px; text-align: left; cursor: pointer;
+      display: flex; align-items: center; gap: 11px; transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .tile:hover { transform: translateY(-1px); border-color: var(--tile-accent, var(--focus)); }
+    .tile:focus-visible, .seg-btn:focus-visible, .jump-pill:focus-visible, .close-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .tile-dot {
+      width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0; display: grid; place-items: center; font-size: 1.05rem;
+      background: color-mix(in srgb, var(--tile-accent, #fb923c) 16%, transparent);
+      color: var(--tile-accent, #fb923c);
+      border: 1px solid color-mix(in srgb, var(--tile-accent, #fb923c) 32%, transparent);
+    }
+    .tile-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .tile-name { font-size: 0.9rem; font-weight: 650; line-height: 1.25; }
+    .tile-sub { font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    dialog {
+      width: min(560px, calc(100vw - 28px));
+      border: 1px solid var(--border); border-radius: 20px; padding: 0;
+      background: var(--card); color: var(--text); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.54); backdrop-filter: blur(3px); }
+    .modal-shell { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 14px; }
+    .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .modal-kicker { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--modal-accent, var(--focus)); }
+    .modal-title { margin: 2px 0 0; font-size: 1.15rem; font-weight: 700; }
+    .close-btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 1rem; display: grid; place-items: center; }
+    .seg-bar { display: flex; flex-wrap: wrap; gap: 7px; }
+    .seg-btn { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 7px 12px; border-radius: 10px; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+    .seg-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--modal-accent, #fb923c) 18%, var(--surface)); border-color: var(--modal-accent, #fb923c); }
+    .explain-box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--modal-accent, var(--focus)); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; }
+    .explain-text { margin: 0; font-size: 0.88rem; line-height: 1.48; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { font-size: 0.72rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; padding: 3px 8px; border-radius: 7px; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+    .jump-row { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 2px; }
+    .jump-pill { appearance: none; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 5px 11px; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+    .jump-pill:hover { color: var(--text); border-color: var(--focus); }
+  </style>
+</head>
+<body>
+  <main class="board" id="board" aria-label="Workout Tracker Architecture Map"></main>
+
+  <dialog id="detail-modal" closedby="any" aria-labelledby="modal-title">
+    <div class="modal-shell">
+      <div class="modal-head">
+        <div>
+          <div class="modal-kicker" id="modal-zone"></div>
+          <h2 class="modal-title" id="modal-title"></h2>
+        </div>
+        <form method="dialog">
+          <button type="submit" class="close-btn" aria-label="Close modal">✕</button>
+        </form>
+      </div>
+      <div class="seg-bar" id="modal-tabs" role="toolbar" aria-label="App modes"></div>
+      <div class="explain-box">
+        <p class="explain-text" id="modal-text"></p>
+        <div class="chip-row" id="modal-chips"></div>
+      </div>
+      <div class="jump-row" id="modal-jumps"></div>
+    </div>
+  </dialog>
+
+  <script>
+    const OVERVIEW_DATA = {
+      lastUpdated: "2026-12-09",
+      zones: [
+        { id: "schedule", title: "Week A/B Schedule & Quick Templates", badge: "Kotlin + Compose", items: ["ab_schedule", "time_modes"] },
+        { id: "training", title: "Live Session & Progression Engine", badge: "Train + History", items: ["set_modes", "progression"] },
+        { id: "timer", title: "Foreground Timer & Audio Cues", badge: "Android Service", items: ["timer_service", "template_parser"] },
+        { id: "vault", title: "Encrypted Vault & Clean Release APK", badge: "WTV1 + R8 Release", items: ["wtv1_vault", "dual_apks"] }
+      ],
+      items: {
+        ab_schedule: {
+          zone: "Week A/B Schedule & Quick Templates",
+          name: "Week A / B Parity Engine",
+          sub: "Mon–Sun slots · REST_OPEN fallback",
+          icon: "📅",
+          accent: "#fb923c",
+          related: ["time_modes", "template_parser"],
+          modes: [
+            {
+              label: "A / B Rotation",
+              text: "Resolves today's DayTemplate across alternating Week A and Week B schedules with one-tap parity flip, open rest-day slots, and a collapsible Train workout chooser header that stays docked while picking and auto-hides on scroll or selection.",
+              chips: ["WeekScheduleCalculator.kt", "WeekParity.A / B", "TrainScreen.kt"]
+            }
+          ]
+        },
+        time_modes: {
+          zone: "Week A/B Schedule & Quick Templates",
+          name: "Adaptive Time Modes",
+          sub: "Full · ½ Sets · Plyo + 5D · Quick KB",
+          icon: "⚡",
+          accent: "#f59e0b",
+          related: ["ab_schedule", "set_modes"],
+          modes: [
+            {
+              label: "Full & ½ Sets",
+              text: "Runs the complete programmed block list or automatically halves working sets when training time is compressed.",
+              chips: ["WorkoutTimeMode.FULL", "HALF_SETS"]
+            },
+            {
+              label: "Plyo+5D & Quick KB",
+              text: "Transforms exercises on the fly using kettlebell swap mappings (kbSwapName) and dense quick overrides without losing progression continuity.",
+              chips: ["PLYO_AND_5D", "QUICK_KB", "WorkoutDraftBuilder.kt"]
+            }
+          ]
+        },
+        set_modes: {
+          zone: "Live Session & Progression Engine",
+          name: "Set Execution Modes",
+          sub: "Normal · 5D · 3×Max · Per-set logging",
+          icon: "🏋️",
+          accent: "#ef4444",
+          related: ["time_modes", "timer_service"],
+          modes: [
+            {
+              label: "Per-Set & Strength Rest Timer",
+              text: "Tracks Skill Prep, Plyo, Strength, and Interval blocks with per-set reps and weight inputs (SetLogHelper.kt), an integrated normal-strength rest timer bar (RestBarSnapshot.kt), and lossless WTV1 .wtenc storage alongside power (watts) and effort logging.",
+              chips: ["SetLogHelper.kt", "RestBarSnapshot.kt", "WTV1 .wtenc"]
+            },
+            {
+              label: "Creation-Only Mode Toggles",
+              text: "Sets Normal / 5D / 3×Max modes strictly at creation time in TemplateEditorSheetContent and AddAdHocExerciseDialog, pinning DenseSetTopBar for timed 5D density rounds while scrolling.",
+              chips: ["TemplateEditorSheetContent", "AddAdHocExerciseDialog", "DenseSetTopBar.kt"]
+            },
+            {
+              label: "Crash-Safe Drafts",
+              text: "Debounces active workout drafts (250ms, atomic .tmp rename) to local filesDir/active_workout_drafts.json—excluded from .wtenc—so OS kills lose zero checked exercises or typed values.",
+              chips: ["ActiveDraftStore.kt", "active_workout_drafts.json"]
+            }
+          ]
+        },
+        progression: {
+          zone: "Live Session & Progression Engine",
+          name: "Progression Signals & History",
+          sub: "+/- Auto-Step · Settings Sliders · In-place edit",
+          icon: "📈",
+          accent: "#10b981",
+          related: ["set_modes", "wtv1_vault"],
+          modes: [
+            {
+              label: "Auto-Step & Settings",
+              text: "Tags each logged lift with +, =, or − and automatically applies SettingsScreen.kt configurable weightStepKg (0.5–10 kg) and bodyweight repStep (1–5) sliders; the Settings tab also hosts Encrypted Google Drive Sync, JSON/CSV backups, and the zero-INTERNET SAF In-App Google Drive APK Updater (DriveApkUpdater + FileProvider + auto-stamped release versionCode).",
+              chips: ["SettingsScreen.kt", "DriveApkUpdater.kt", "Drive Sync", "FileProvider"]
+            },
+            {
+              label: "History (N) & Sparkline",
+              text: "Inline History (N) chips on expanded Train rows open ExerciseProgressionSheet with a Canvas sparkline, latest/best/delta metrics, and chronological logs; History search renders the same matched sparkline header card.",
+              chips: ["ExerciseProgressionAnalyzer.kt", "ExerciseProgressionSheet.kt"]
+            },
+            {
+              label: "History Session Editor",
+              text: "Edits logged session title, weights, reps, watts, duration, set mode, and progression signals via ModalBottomSheet, stamping updatedAtEpochMs and recomputing latestByItem.",
+              chips: ["SessionStateReducer.editSession", "updatedAtEpochMs"]
+            }
+          ]
+        },
+        timer_service: {
+          zone: "Foreground Timer & Audio Cues",
+          name: "WorkoutTimerService",
+          sub: "Sealed State Machine · Phase Colors · Lockscreen",
+          icon: "⏱️",
+          accent: "#38bdf8",
+          related: ["set_modes", "time_modes"],
+          modes: [
+            {
+              label: "Unified Timer & Phase Colors",
+              text: "Runs a unified sealed ActiveTimerSession state machine across interval, 5D density, and normal-strength rest timers, rendering a phase-colored FullScreenTimerOverlay with circular set display (TimerVisualTheme.kt), interactive lockscreen notification controls (TimerNotificationModel.kt), and 10s/3-2-1 audio cues.",
+              chips: ["ActiveTimerSession.kt", "TimerVisualTheme.kt", "TimerNotificationModel.kt"]
+            },
+            {
+              label: "Train ↔ Timer Bridge",
+              text: "Inline ▶ Timer pills on interval rows launch linked single-stage interval timers from Train drafts and auto-fill rounds, work/rest, duration, avg watts, notes, and progression signals back into the originating itemId.",
+              chips: ["LinkedTimerOrigin", "TrainScreen.kt", "TimerScreen.kt"]
+            }
+          ]
+        },
+        template_parser: {
+          zone: "Foreground Timer & Audio Cues",
+          name: "Quick Import Parser",
+          sub: "Plain-text block & prescription import",
+          icon: "📋",
+          accent: "#a855f7",
+          related: ["ab_schedule", "dual_apks"],
+          modes: [
+            {
+              label: "Text-to-Template",
+              text: "Parses compact plain-text workout prescriptions directly into typed Skill Prep, Plyo, Strength, and Interval TemplateItems.",
+              chips: ["TemplateQuickImportParser.kt"]
+            }
+          ]
+        },
+        wtv1_vault: {
+          zone: "Encrypted Vault & Clean Release APK",
+          name: "WTV1 Encrypted Vault",
+          sub: "Android Keystore + Private Health OS interop",
+          icon: "🔐",
+          accent: "#eab308",
+          related: ["dual_apks", "progression"],
+          modes: [
+            {
+              label: "Byte-Exact .wtenc & One-Shot Import",
+              text: "Wraps local keys via Android Keystore, supports one-shot backup imports into active state, and exports/imports WTV1 .wtenc encrypted backups 100% compatible with Private Health OS, merging sessions by max(completedAtEpochMs, updatedAtEpochMs).",
+              chips: ["VaultCrypto.kt", "KeystoreSecretStore.kt", "One-Shot Import"]
+            }
+          ]
+        },
+        dual_apks: {
+          zone: "Encrypted Vault & Clean Release APK",
+          name: "Clean Release APK & Drive Updater",
+          sub: "releases/workout-tracker.apk · WTV1 Sync",
+          icon: "📦",
+          accent: "#22c55e",
+          related: ["wtv1_vault", "ab_schedule"],
+          modes: [
+            {
+              label: "Clean Seed + Vault Hydration",
+              text: "Builds com.workouttracker.clean from clean empty Mon–Sun Week A/B slots (SeedTemplates.buildCleanSeed), signed via friendsRelease with R8 shrinking into releases/workout-tracker.apk; opening an existing .wtenc vault restores all templates, Quick KB swaps, baselines, and history.",
+              chips: ["buildCleanSeed()", "friendsRelease", "releases/workout-tracker.apk"]
+            },
+            {
+              label: "1-Tap In-App Drive Updater",
+              text: "DriveApkUpdater checks linked Drive APKs with zero INTERNET permission, stages verified updates via FileProvider, and auto-stamps release versionCode/versionName on every assembleRelease.",
+              chips: ["DriveApkUpdater.kt", "FileProvider", "assembleRelease"]
+            }
+          ]
+        }
+      }
+    };
+
+    (() => {
+      const board = document.getElementById("board");
+      const dialog = document.getElementById("detail-modal");
+      const modalZone = document.getElementById("modal-zone");
+      const modalTitle = document.getElementById("modal-title");
+      const modalTabs = document.getElementById("modal-tabs");
+      const modalText = document.getElementById("modal-text");
+      const modalChips = document.getElementById("modal-chips");
+      const modalJumps = document.getElementById("modal-jumps");
+
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        dialog.addEventListener("click", (event) => {
+          if (event.target !== dialog) return;
+          const rect = dialog.getBoundingClientRect();
+          const inside = rect.top <= event.clientY && event.clientY <= rect.top + rect.height &&
+                         rect.left <= event.clientX && event.clientX <= rect.left + rect.width;
+          if (!inside) dialog.close();
+        });
+      }
+
+      function openModal(id) {
+        const item = OVERVIEW_DATA.items[id];
+        if (!item) return;
+        dialog.style.setProperty("--modal-accent", item.accent);
+        modalZone.textContent = item.zone;
+        modalTitle.textContent = `${item.icon} ${item.name}`;
+        modalTabs.innerHTML = "";
+
+        const renderMode = (idx) => {
+          const m = item.modes[idx];
+          [...modalTabs.children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === idx)));
+          modalText.textContent = m.text;
+          modalChips.innerHTML = "";
+          (m.chips || []).forEach((c) => {
+            const s = document.createElement("span");
+            s.className = "chip";
+            s.textContent = c;
+            modalChips.appendChild(s);
+          });
+        };
+
+        item.modes.forEach((m, idx) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "seg-btn";
+          b.textContent = m.label;
+          b.setAttribute("aria-pressed", String(idx === 0));
+          b.addEventListener("click", () => renderMode(idx));
+          modalTabs.appendChild(b);
+        });
+        renderMode(0);
+
+        modalJumps.innerHTML = "";
+        (item.related || []).forEach((relId) => {
+          const rel = OVERVIEW_DATA.items[relId];
+          if (!rel) return;
+          const jb = document.createElement("button");
+          jb.type = "button";
+          jb.className = "jump-pill";
+          jb.textContent = `${rel.icon} ${rel.name}`;
+          jb.addEventListener("click", () => openModal(relId));
+          modalJumps.appendChild(jb);
+        });
+
+        if (!dialog.open) dialog.showModal();
+      }
+
+      OVERVIEW_DATA.zones.forEach((z) => {
+        const sec = document.createElement("section");
+        sec.className = "zone";
+        sec.innerHTML = `<div class="zone-header"><span class="zone-title">${z.title}</span><span class="zone-badge">${z.badge}</span></div>`;
+        const grid = document.createElement("div");
+        grid.className = "tile-grid";
+        z.items.forEach((id) => {
+          const item = OVERVIEW_DATA.items[id];
+          if (!item) return;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tile";
+          btn.style.setProperty("--tile-accent", item.accent);
+          btn.innerHTML = `
+            <span class="tile-dot" aria-hidden="true">${item.icon}</span>
+            <span class="tile-meta">
+              <span class="tile-name">${item.name}</span>
+              <span class="tile-sub">${item.sub}</span>
+            </span>`;
+          btn.addEventListener("click", () => openModal(id));
+          grid.appendChild(btn);
+        });
+        sec.appendChild(grid);
+        board.appendChild(sec);
+      });
+    })();
+  </script>
+</body>
+</html>

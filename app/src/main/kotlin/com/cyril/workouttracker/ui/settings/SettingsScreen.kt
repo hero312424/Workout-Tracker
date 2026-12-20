@@ -1,0 +1,283 @@
+package com.cyril.workouttracker.ui.settings
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cyril.workouttracker.AppViewModel
+import com.cyril.workouttracker.data.AppSettings
+import com.cyril.workouttracker.data.SetLogHelper
+import com.cyril.workouttracker.data.formatSecondsShort
+import com.cyril.workouttracker.data.writeUriBytesTruncated
+import com.cyril.workouttracker.ui.hr.HeartRateSettingsCard
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private class PersistableCreateVaultContract : ActivityResultContract<String, Uri?>() {
+  override fun createIntent(context: Context, input: String): Intent =
+    Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "application/octet-stream"
+      putExtra(Intent.EXTRA_TITLE, input)
+      addFlags(
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+          Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+          Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+      )
+    }
+
+  override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+    if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+}
+
+private class PersistableOpenDocumentContract(
+  private val writable: Boolean
+) : ActivityResultContract<Unit, Uri?>() {
+  override fun createIntent(context: Context, input: Unit): Intent =
+    Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "*/*"
+      val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+        if (writable) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0
+      addFlags(flags)
+    }
+
+  override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+    if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+}
+
+internal data class SettingsDocumentActions(
+  val createVault: () -> Unit,
+  val openVault: () -> Unit,
+  val exportJson: () -> Unit,
+  val exportCsv: () -> Unit,
+  val shareCsv: () -> Unit,
+  val importBackup: () -> Unit
+)
+
+@Composable
+private fun rememberSettingsDocumentActions(viewModel: AppViewModel): SettingsDocumentActions {
+  val context = LocalContext.current
+  val syncController = viewModel.syncController
+  val createVaultLauncher = rememberLauncherForActivityResult(PersistableCreateVaultContract()) { uri ->
+    if (uri != null) syncController.onCreatedDriveVaultUri(uri)
+  }
+  val openVaultLauncher = rememberLauncherForActivityResult(PersistableOpenDocumentContract(writable = true)) { uri ->
+    if (uri != null) syncController.onOpenedExistingDriveVaultUri(uri)
+  }
+  val writeExport: (Uri, ByteArray, String) -> Unit = { uri, payload, successMsg ->
+    runCatching {
+      writeUriBytesTruncated(context.contentResolver, uri, payload, "Unable to open destination file for export.")
+      viewModel.postMessage(successMsg)
+    }.onFailure { viewModel.postMessage(it.message ?: "Export failed.") }
+  }
+  val exportJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    if (uri != null) writeExport(uri, viewModel.buildExportJson().toByteArray(), "Exported plain JSON backup.")
+  }
+  val exportCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+    if (uri != null) writeExport(uri, viewModel.buildExportCsv().toByteArray(), "Exported CSV log.")
+  }
+  val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) syncController.importBackupFromUri(uri)
+  }
+  return SettingsDocumentActions(
+    createVault = { createVaultLauncher.launch("workout_tracker.wtenc") },
+    openVault = { openVaultLauncher.launch(Unit) },
+    exportJson = { exportJsonLauncher.launch("workout_tracker_backup.json") },
+    exportCsv = { exportCsvLauncher.launch("workout_logs.csv") },
+    shareCsv = {
+      val share = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "Workout Logs CSV")
+        putExtra(Intent.EXTRA_TEXT, viewModel.buildExportCsv())
+      }
+      context.startActivity(Intent.createChooser(share, "Share Workout CSV"))
+    },
+    importBackup = { importBackupLauncher.launch(arrayOf("*/*")) }
+  )
+}
+
+@Composable
+fun SettingsScreen(viewModel: AppViewModel, onInstallApkUpdate: () -> Unit = {}) {
+  val appState by viewModel.appState.collectAsState()
+  val syncController = viewModel.syncController
+  val backupImport by syncController.backupImportState.collectAsState()
+  val actions = rememberSettingsDocumentActions(viewModel)
+
+  LazyColumn(
+    modifier = Modifier.fillMaxSize(),
+    contentPadding = PaddingValues(12.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp)
+  ) {
+    item { Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp)) }
+    item { AutoProgressionSettingsCard(appState.settings, viewModel::updateProgressionSteps, viewModel::updateNormalRestSec) }
+    item { HeartRateSettingsCard(appState.settings.maxHrBpm, viewModel::updateMaxHrBpm) }
+    item { DriveVaultSyncCard(syncController = syncController, documentActions = actions) }
+    item {
+      ApkUpdateSettingsCard(
+        syncController = syncController,
+        onInstallApkUpdate = onInstallApkUpdate
+      )
+    }
+  }
+
+  backupImport.pendingUri?.let { pendingUri ->
+    key(pendingUri) {
+      BackupPassphraseDialog(
+        wrongKey = backupImport.wrongKey,
+        triedBoundKey = backupImport.triedBoundKey,
+        isImporting = backupImport.isImporting,
+        onDismiss = syncController::dismissBackupImportDialog,
+        onSubmit = syncController::submitBackupImportPassphrase
+      )
+    }
+  }
+}
+
+@Composable
+private fun AutoProgressionSettingsCard(
+  settings: AppSettings,
+  onUpdateProgressionSteps: (Double, Int) -> Unit,
+  onUpdateNormalRestSec: (Int) -> Unit
+) {
+  val cs = MaterialTheme.colorScheme
+  var weightStepUi by remember { mutableFloatStateOf(settings.weightStepKg.toFloat().coerceIn(0.5f, 10.0f)) }
+  var repStepUi by remember { mutableFloatStateOf(settings.repStep.toFloat().coerceIn(1f, 5f)) }
+  var normalRestSecUi by remember { mutableFloatStateOf(AppSettings.clampNormalRestSec(settings.normalRestSec).toFloat()) }
+
+  LaunchedEffect(settings.weightStepKg, settings.repStep, settings.normalRestSec) {
+    weightStepUi = settings.weightStepKg.toFloat().coerceIn(0.5f, 10.0f)
+    repStepUi = settings.repStep.toFloat().coerceIn(1f, 5f)
+    normalRestSecUi = AppSettings.clampNormalRestSec(settings.normalRestSec).toFloat()
+  }
+
+  val snappedWeightLabel = SetLogHelper.formatKg((weightStepUi * 4f).roundToInt() / 4.0)
+  val snappedRepInt = repStepUi.roundToInt().coerceIn(1, 5)
+
+  Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Text("Auto-Progression (+ / −)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+      Text(
+        text = "When a Strength exercise is logged with + or −, the next session automatically steps weight (weighted lifts) or reps (bodyweight lifts).",
+        style = MaterialTheme.typography.bodySmall,
+        color = cs.onSurfaceVariant
+      )
+      SliderValueHeader("Weight Step (+ / −)", "±$snappedWeightLabel kg")
+      Slider(
+        value = weightStepUi,
+        onValueChange = { weightStepUi = it },
+        onValueChangeFinished = { onUpdateProgressionSteps(weightStepUi.toDouble(), repStepUi.roundToInt()) },
+        valueRange = 0.5f..10.0f,
+        steps = 37
+      )
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(0.5, 1.25, 2.5, 5.0).forEach { option ->
+          FilterChip(
+            selected = abs(settings.weightStepKg - option) < 0.01,
+            onClick = {
+              weightStepUi = option.toFloat()
+              onUpdateProgressionSteps(option, repStepUi.roundToInt())
+            },
+            label = { Text("${SetLogHelper.formatKg(option)} kg", fontSize = 11.sp) },
+            shape = CircleShape
+          )
+        }
+      }
+      HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+      SliderValueHeader("Bodyweight Rep Step (no weight)", "±$snappedRepInt ${if (snappedRepInt == 1) "rep" else "reps"}")
+      Slider(
+        value = repStepUi,
+        onValueChange = { repStepUi = it },
+        onValueChangeFinished = { onUpdateProgressionSteps(weightStepUi.toDouble(), repStepUi.roundToInt()) },
+        valueRange = 1f..5f,
+        steps = 3
+      )
+      HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+      DefaultRestDurationSection(
+        normalRestSecUi = normalRestSecUi,
+        persistedRestSec = settings.normalRestSec,
+        onSliderChange = { normalRestSecUi = it },
+        onCommitRestSec = { snapped ->
+          normalRestSecUi = snapped.toFloat()
+          onUpdateNormalRestSec(snapped)
+        }
+      )
+    }
+  }
+}
+
+@Composable
+private fun DefaultRestDurationSection(
+  normalRestSecUi: Float,
+  persistedRestSec: Int,
+  onSliderChange: (Float) -> Unit,
+  onCommitRestSec: (Int) -> Unit
+) {
+  val snappedRestSec = AppSettings.clampNormalRestSec((normalRestSecUi / 15f).roundToInt() * 15)
+  SliderValueHeader("Default Strength Rest", formatSecondsShort(snappedRestSec))
+  Slider(
+    value = normalRestSecUi,
+    onValueChange = onSliderChange,
+    onValueChangeFinished = {
+      onCommitRestSec(AppSettings.clampNormalRestSec((normalRestSecUi / 15f).roundToInt() * 15))
+    },
+    valueRange = AppSettings.MIN_NORMAL_REST_SEC.toFloat()..AppSettings.MAX_NORMAL_REST_SEC.toFloat(),
+    steps = 11
+  )
+  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    listOf(60, 90, 120, 180, 240).forEach { optionSec ->
+      FilterChip(
+        selected = AppSettings.clampNormalRestSec(persistedRestSec) == optionSec,
+        onClick = { onCommitRestSec(optionSec) },
+        label = { Text(formatSecondsShort(optionSec), fontSize = 11.sp) },
+        shape = CircleShape
+      )
+    }
+  }
+}
+
+@Composable
+private fun SliderValueHeader(label: String, valueText: String) {
+  val cs = MaterialTheme.colorScheme
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(valueText, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = cs.primary)
+  }
+}
