@@ -40,7 +40,6 @@ import com.cyril.workouttracker.AppViewModel
 import com.cyril.workouttracker.data.AppSettings
 import com.cyril.workouttracker.data.SetLogHelper
 import com.cyril.workouttracker.data.formatSecondsShort
-import com.cyril.workouttracker.data.writeUriBytesTruncated
 import com.cyril.workouttracker.ui.hr.HeartRateSettingsCard
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -98,17 +97,11 @@ private fun rememberSettingsDocumentActions(viewModel: AppViewModel): SettingsDo
   val openVaultLauncher = rememberLauncherForActivityResult(PersistableOpenDocumentContract(writable = true)) { uri ->
     if (uri != null) syncController.onOpenedExistingDriveVaultUri(uri)
   }
-  val writeExport: (Uri, ByteArray, String) -> Unit = { uri, payload, successMsg ->
-    runCatching {
-      writeUriBytesTruncated(context.contentResolver, uri, payload, "Unable to open destination file for export.")
-      viewModel.postMessage(successMsg)
-    }.onFailure { viewModel.postMessage(it.message ?: "Export failed.") }
-  }
   val exportJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-    if (uri != null) writeExport(uri, viewModel.buildExportJson().toByteArray(), "Exported plain JSON backup.")
+    if (uri != null) viewModel.exportJsonToUri(uri)
   }
   val exportCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-    if (uri != null) writeExport(uri, viewModel.buildExportCsv().toByteArray(), "Exported CSV log.")
+    if (uri != null) viewModel.exportCsvToUri(uri)
   }
   val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) syncController.importBackupFromUri(uri)
@@ -124,7 +117,11 @@ private fun rememberSettingsDocumentActions(viewModel: AppViewModel): SettingsDo
         putExtra(Intent.EXTRA_SUBJECT, "Workout Logs CSV")
         putExtra(Intent.EXTRA_TEXT, viewModel.buildExportCsv())
       }
-      context.startActivity(Intent.createChooser(share, "Share Workout CSV"))
+      runCatching {
+        context.startActivity(Intent.createChooser(share, "Share Workout CSV"))
+      }.onFailure {
+        viewModel.postMessage("Unable to share CSV directly (history may be too large). Use CSV export instead.")
+      }
     },
     importBackup = { importBackupLauncher.launch(arrayOf("*/*")) }
   )

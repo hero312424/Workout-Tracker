@@ -18,6 +18,9 @@ object ExerciseCatalog {
 
   private val MULTI_SPACE_REGEX = Regex("\\s+")
 
+  internal fun isQuickIsolatedItemId(id: String): Boolean =
+    id.startsWith("kb_") || id.startsWith("quick_")
+
   fun canonicalExerciseKey(name: String): String {
     val trimmed = name.trim()
     if (trimmed.isEmpty()) return ""
@@ -47,7 +50,7 @@ object ExerciseCatalog {
     latestByItem: Map<String, LoggedEntry>
   ): LoggedEntry? {
     val cleanId = itemId.trim()
-    if (cleanId.startsWith("kb_")) return latestByItem[cleanId]
+    if (isQuickIsolatedItemId(cleanId)) return latestByItem[cleanId]
 
     val targetKey = canonicalExerciseKey(exerciseName)
     val orderedSessions = sessions.sortedWith(
@@ -72,7 +75,7 @@ object ExerciseCatalog {
 
     orderedSessions.forEach { session ->
       session.entries.lastOrNull { entry ->
-        !entry.itemId.startsWith("kb_") &&
+        !isQuickIsolatedItemId(entry.itemId) &&
           entry.kind != BlockKind.WOD &&
           matchesStandardEntry(entry, cleanId, targetKey)
       }?.let { return it }
@@ -101,14 +104,14 @@ object ExerciseCatalog {
     targetKey: String
   ): LoggedEntry? {
     val direct = if (cleanId.isNotEmpty()) map[cleanId] else null
-    if (direct != null && !direct.itemId.startsWith("kb_") && direct.kind != BlockKind.WOD) {
+    if (direct != null && !isQuickIsolatedItemId(direct.itemId) && direct.kind != BlockKind.WOD) {
       if (targetKey.isEmpty() || canonicalExerciseKey(direct.exerciseName) == targetKey) {
         return direct
       }
     }
     if (targetKey.isEmpty()) return null
     return map.values.firstOrNull { entry ->
-      !entry.itemId.startsWith("kb_") &&
+      !isQuickIsolatedItemId(entry.itemId) &&
         entry.kind != BlockKind.WOD &&
         canonicalExerciseKey(entry.exerciseName) == targetKey
     }

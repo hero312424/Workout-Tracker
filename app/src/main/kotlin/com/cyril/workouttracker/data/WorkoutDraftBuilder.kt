@@ -355,4 +355,46 @@ object WorkoutDraftBuilder {
     val remainingDrafts = draftsBySlot.filterKeys { it in remainingDirty }
     return remainingDrafts to remainingDirty
   }
+
+  fun reconcileDirtyDraftsOnTemplateEdit(
+    updatedTemplate: DayTemplate,
+    state: PersistedAppState,
+    draftsBySlot: Map<String, List<DraftEntryInput>>,
+    activeDraftKeys: Set<String>
+  ): Pair<Map<String, List<DraftEntryInput>>, Set<String>> {
+    val slotMarker = "|${updatedTemplate.slotId}|"
+    val allowedModes = availableTimeModes(updatedTemplate)
+    val nextDrafts = LinkedHashMap<String, List<DraftEntryInput>>()
+    val nextActive = LinkedHashSet<String>()
+
+    draftsBySlot.forEach { (key, list) ->
+      if (!key.contains(slotMarker)) {
+        nextDrafts[key] = list
+        if (key in activeDraftKeys) nextActive += key
+      }
+    }
+    activeDraftKeys.filterNot { it.contains(slotMarker) }.forEach { nextActive += it }
+
+    activeDraftKeys.filter { it.contains(slotMarker) }.forEach { key ->
+      val existing = draftsBySlot[key].orEmpty()
+      val existingById = existing.associateBy { it.itemId }
+      val mode = WorkoutTimeMode.entries.firstOrNull { it.name == key.substringAfterLast('|') } ?: WorkoutTimeMode.FULL
+      val effectiveMode = if (mode in allowedModes) mode else WorkoutTimeMode.FULL
+      val fresh = buildDrafts(
+        template = updatedTemplate,
+        timeMode = effectiveMode,
+        latestByItem = state.latestByItem,
+        weightStepKg = state.settings.weightStepKg,
+        repStep = state.settings.repStep,
+        sessions = state.sessions,
+        seedBaselines = state.seedBaselines
+      )
+      val reconciled = fresh.map { existingById[it.itemId] ?: it } + existing.filter { it.itemId.startsWith("adhoc_") }
+      if (reconciled.isNotEmpty()) {
+        nextDrafts[key] = reconciled
+        nextActive += key
+      }
+    }
+    return nextDrafts to nextActive
+  }
 }

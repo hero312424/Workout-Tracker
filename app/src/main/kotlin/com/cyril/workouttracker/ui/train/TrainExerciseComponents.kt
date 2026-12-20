@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -40,16 +41,75 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cyril.workouttracker.AppViewModel
 import com.cyril.workouttracker.data.BlockKind
 import com.cyril.workouttracker.data.CatalogExercise
+import com.cyril.workouttracker.data.DayTemplate
 import com.cyril.workouttracker.data.DraftEntryInput
+import com.cyril.workouttracker.data.ExerciseCatalog
+import com.cyril.workouttracker.data.ExerciseProgressionAnalyzer
 import com.cyril.workouttracker.data.LoggedEntry
+import com.cyril.workouttracker.data.PersistedAppState
 import com.cyril.workouttracker.data.ProgressionSignal
 import com.cyril.workouttracker.data.SetLogHelper
 import com.cyril.workouttracker.data.SetMode
+import com.cyril.workouttracker.data.WorkoutDraftBuilder
+import com.cyril.workouttracker.data.WorkoutTimeMode
 import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.data.parseMinutesToSeconds
 import com.cyril.workouttracker.ui.theme.AppIcons
+
+@Composable
+internal fun TrainDraftExerciseItem(
+  viewModel: AppViewModel,
+  state: PersistedAppState,
+  catalog: List<CatalogExercise>,
+  activeTemplate: DayTemplate?,
+  draftKey: String,
+  draft: DraftEntryInput,
+  effectiveTimeMode: WorkoutTimeMode,
+  isExpanded: Boolean,
+  restPillLabel: String,
+  onCloseChooser: () -> Unit,
+  onOpenHistory: (String, String, BlockKind) -> Unit
+) {
+  val context = LocalContext.current
+  val templateItem = activeTemplate?.items?.firstOrNull { item ->
+    item.id == draft.itemId ||
+      item.quickOverrideId == draft.itemId ||
+      (item.kbSwapName.isNotBlank() && WorkoutDraftBuilder.sharedKbItemId(item.kbSwapName) == draft.itemId)
+  }
+  val latest = remember(state.sessions, state.seedBaselines, state.latestByItem, draft.itemId, draft.exerciseName, draft.kind) {
+    ExerciseCatalog.resolveLatestEntry(draft.itemId, draft.exerciseName, draft.kind, state)
+  }
+  val historyCount = remember(state.sessions, draft.itemId, draft.exerciseName, draft.kind) {
+    ExerciseProgressionAnalyzer.countForItem(state.sessions, draft.itemId, draft.exerciseName, draft.kind)
+  }
+  SwipeActionRow(
+    onSwipeLeftDelete = { viewModel.removeDraftItem(draftKey, draft.itemId) },
+    onSwipeRightArchive = { viewModel.archiveDraftItemForToday(draftKey, draft.itemId) },
+    rightActionLabel = "Skip Today"
+  ) {
+    AccordionExerciseRow(
+      draft = draft,
+      catalog = catalog,
+      prescription = WorkoutDraftBuilder.prescriptionForDraft(templateItem, draft, effectiveTimeMode),
+      latest = latest,
+      historyCount = historyCount,
+      isExpanded = isExpanded,
+      onToggleExpand = { onCloseChooser(); viewModel.toggleExpandedItem(draft.itemId) },
+      onCheckedChange = { checked -> onCloseChooser(); viewModel.onCheckboxChangedForItem(draftKey, draft, checked) },
+      onUpdate = { updated -> viewModel.updateDraftItem(draftKey, draft.itemId) { updated } },
+      onTriggerDense5D = { onCloseChooser(); viewModel.triggerDense5DBar(context, draftKey, draft) },
+      onTriggerFailure3xMax = { onCloseChooser(); viewModel.triggerFailure3xMaxBar(context, draftKey, draft) },
+      restPillLabel = restPillLabel,
+      onTriggerNormalRest = { onCloseChooser(); viewModel.triggerNormalRestBar(context, draft) },
+      onTriggerInterval = { onCloseChooser(); viewModel.launchIntervalTimerFromDraft(context, draftKey, draft) },
+      onTriggerWod = { onCloseChooser(); viewModel.launchWodTimerFromDraft(context, draftKey, draft) },
+      onOpenHistory = { onOpenHistory(draft.itemId, draft.exerciseName, draft.kind) }
+    )
+  }
+}
 
 @Composable
 internal fun AccordionExerciseRow(

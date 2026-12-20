@@ -11,6 +11,7 @@ import com.cyril.workouttracker.data.WorkoutDraftBuilder
 import com.cyril.workouttracker.data.WorkoutTimeMode
 import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.data.parseDurationToSeconds
+import com.cyril.workouttracker.hr.HeartRateSessionSummary
 import com.cyril.workouttracker.timer.ActivePhaseKind
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.timer.DenseBarSnapshot
@@ -583,5 +584,46 @@ class TimerAndVisualThemeTest {
     assertNull(TimerNotificationAction.fromIntentAction("com.cyril.workouttracker.UNKNOWN"))
     assertEquals(TimerNotificationAction.entries.size, TimerNotificationAction.entries.map { it.intentAction }.toSet().size)
     TimerNotificationAction.entries.forEach { assertEquals(it, TimerNotificationAction.fromIntentAction(it.intentAction)) }
+  }
+
+  @Test
+  fun `normalizeStandaloneTimerLog prevents blank title from dropping session and HR summary`() {
+    val preset = TimerPreset("ft_1", "For Time", stages = listOf(TimerStageConfig("s1", "For Time", TimerStageType.FOR_TIME, durationSec = 600)))
+    val blankDraft = TimerEngine.buildLogDraftFromRun(preset, TimerRuntimeSnapshot("For Time", totalWorkoutElapsedSec = 255, isCompleted = true))
+      .copy(exerciseName = "   ", isCompleted = false)
+    val (cleanTitle, cleanDraft) = TimerEngine.normalizeStandaloneTimerLog("   ", blankDraft)
+    assertEquals("Timer Session", cleanTitle)
+    assertEquals("Timer Session", cleanDraft.exerciseName)
+    assertTrue(cleanDraft.isCompleted)
+
+    val hr = HeartRateSessionSummary(avgHrBpm = 158, peakHrBpm = 182, hrZoneSec = listOf(10, 40, 80, 95, 30))
+    val (_, saved) = SessionStateReducer.commitSession(
+      seedState(), "sess_timer_blank", "2026-12-05", 50_000L, null, cleanTitle, listOf(cleanDraft), hr
+    )!!
+    assertEquals("Timer Session", saved.title)
+    assertEquals("Timer Session", saved.entries.single().exerciseName)
+    assertEquals(255, saved.entries.single().totalDurationSec)
+    assertEquals(158, saved.avgHrBpm)
+    assertEquals(182, saved.peakHrBpm)
+
+    val (keptTitle, keptDraft) = TimerEngine.normalizeStandaloneTimerLog("Cindy", blankDraft.copy(exerciseName = ""))
+    assertEquals("Cindy", keptTitle)
+    assertEquals("Cindy", keptDraft.exerciseName)
+  }
+
+  @Test
+  fun `buildLogDraftFromRun preserves sub-6-second finish precision while keeping clean 0_1-min multiples`() {
+    val preset = TimerPreset("ft_prec", "For Time", stages = listOf(TimerStageConfig("s1", "For Time", TimerStageType.FOR_TIME, durationSec = 600)))
+    val d255 = TimerEngine.buildLogDraftFromRun(preset, TimerRuntimeSnapshot(preset.name, totalWorkoutElapsedSec = 255, isCompleted = true))
+    assertEquals("4.25", d255.durationMinText)
+    assertEquals(255, d255.toLoggedEntry("2026-12-05").totalDurationSec)
+
+    val d2 = TimerEngine.buildLogDraftFromRun(preset, TimerRuntimeSnapshot(preset.name, totalWorkoutElapsedSec = 2, isCompleted = true))
+    assertEquals("0.03", d2.durationMinText)
+    assertEquals(2, d2.toLoggedEntry("2026-12-05").totalDurationSec)
+
+    val d600 = TimerEngine.buildLogDraftFromRun(preset, TimerRuntimeSnapshot(preset.name, totalWorkoutElapsedSec = 600, isCompleted = true))
+    assertEquals("10.0", d600.durationMinText)
+    assertEquals(600, d600.toLoggedEntry("2026-12-05").totalDurationSec)
   }
 }

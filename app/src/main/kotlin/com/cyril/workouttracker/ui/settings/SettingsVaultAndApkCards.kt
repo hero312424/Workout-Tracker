@@ -334,15 +334,21 @@ private fun DriveVaultConfigPanel(
         onCopiedKey = onCopiedKey
       )
       HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+      val autoSaveEditedKey = {
+        val trimmed = keyInput.trim()
+        if (trimmed.length >= 4 && (!vaultCfg.hasKey || (!vaultCfg.hasUri && trimmed != initialKey.trim()))) {
+          onSaveKey(keyInput)
+        }
+      }
       VaultDriveFileSection(
         vaultCfg = vaultCfg,
         syncStatus = syncStatus,
         onCreateInDrive = {
-          if (keyInput.trim().length >= 4 && !vaultCfg.hasKey) onSaveKey(keyInput)
+          autoSaveEditedKey()
           onCreateInDrive()
         },
         onOpenExistingInDrive = {
-          if (keyInput.trim().length >= 4 && !vaultCfg.hasKey) onSaveKey(keyInput)
+          autoSaveEditedKey()
           onOpenExistingInDrive()
         },
         onSyncNow = onSyncNow,

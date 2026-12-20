@@ -295,6 +295,15 @@ class HeartRateDomainTest {
       )
     )
     assertEquals(listOf("140", "160", "12", "34", "", "", ""), SessionStateReducer.exportCsv(shortZonesState).trim().lines()[1].split(",").takeLast(7))
+
+    val crNoteState = PersistedAppState(
+      sessions = listOf(
+        WorkoutSession("s_cr", "2026-12-04", 1_701_300_000_000L, title = "Line\rBreak", entries = listOf(strengthEntry("x1", "Squat", note = "Set 1\rSet 2")))
+      )
+    )
+    val crCsv = SessionStateReducer.exportCsv(crNoteState)
+    assertTrue(crCsv.contains("\"Line\rBreak\""))
+    assertTrue(crCsv.contains("\"Set 1\rSet 2\""))
   }
 
   @Test

@@ -13,6 +13,7 @@ import com.cyril.workouttracker.data.SeedTemplates
 import com.cyril.workouttracker.data.SessionStateReducer
 import com.cyril.workouttracker.data.SetLogHelper
 import com.cyril.workouttracker.data.SetMode
+import com.cyril.workouttracker.data.TemplateItem
 import com.cyril.workouttracker.data.TemplateQuickImportParser
 import com.cyril.workouttracker.data.VaultCrypto
 import com.cyril.workouttracker.data.WeekParity
@@ -596,5 +597,92 @@ class WorkoutDomainAndProgressionTest {
     val (afterCustomClear, afterCustomKeys) = WorkoutDraftBuilder.clearCompletedOrResetSlotDrafts(customKey, customKey, customKey, allDrafts, dirtyKeys)
     assertFalse(customKey in afterCustomKeys)
     assertTrue("2026-11-17|A_1|FULL" in afterCustomKeys && "2026-11-17|A_1|FULL" in afterCustomClear)
+  }
+
+  @Test
+  fun `quick override logs stay isolated from weighted barbell baselines and progression sparklines`() {
+    val base = seedState()
+    val lowerB = base.templates.getValue("B_1")
+
+    val (afterBarbell, _) = SessionStateReducer.commitSession(
+      base, "s_barbell_b1", "2026-11-16", 10_000L, "B_1", "Lower B",
+      listOf(strengthDraft("b1_atg_split_squat", "ATG Split Squat", SetMode.DENSE, "5", "3", "50", ProgressionSignal.EQUAL))
+    )!!
+    val quickDraft = WorkoutDraftBuilder.buildDrafts(
+      lowerB, WorkoutTimeMode.QUICK_KB, afterBarbell.latestByItem, sessions = afterBarbell.sessions, seedBaselines = afterBarbell.seedBaselines
+    ).single()
+    assertEquals("quick_atg_split_squat", quickDraft.itemId)
+
+    val (afterQuick, _) = SessionStateReducer.commitSession(
+      afterBarbell, "s_quick_b1", "2026-11-23", 20_000L, "B_1", "Lower B • Quick KB",
+      listOf(quickDraft.copy(isCompleted = true, weightText = "", repsText = "5", progressionSignal = ProgressionSignal.PLUS))
+    )!!
+
+    val nextFull = WorkoutDraftBuilder.buildDrafts(
+      lowerB, WorkoutTimeMode.FULL, afterQuick.latestByItem, sessions = afterQuick.sessions, seedBaselines = afterQuick.seedBaselines
+    ).single()
+    assertEquals("50", nextFull.weightText)
+    assertEquals("3", nextFull.repsText)
+
+    val nextQuick = WorkoutDraftBuilder.buildDrafts(
+      lowerB, WorkoutTimeMode.QUICK_KB, afterQuick.latestByItem, sessions = afterQuick.sessions, seedBaselines = afterQuick.seedBaselines
+    ).single()
+    assertEquals("", nextQuick.weightText)
+    assertEquals("6", nextQuick.repsText)
+
+    val barbellProg = ExerciseProgressionAnalyzer.analyzeForItem(afterQuick.sessions, "b1_atg_split_squat", "ATG Split Squat", BlockKind.STRENGTH)
+    assertEquals(1, barbellProg.count)
+    assertEquals("50 kg", barbellProg.latestMetricLabel)
+
+    val quickProg = ExerciseProgressionAnalyzer.analyzeForItem(afterQuick.sessions, "quick_atg_split_squat", "ATG Split Squat", BlockKind.STRENGTH)
+    assertEquals(1, quickProg.count)
+    assertEquals(ProgressionMetricKind.TOTAL_REPS, quickProg.metricKind)
+
+    val searchProg = ExerciseProgressionAnalyzer.analyzeForSearchQuery(afterQuick.sessions, "ATG Split Squat")!!
+    assertEquals(1, searchProg.count)
+    assertEquals("50 kg", searchProg.latestMetricLabel)
+  }
+
+  @Test
+  fun `reconcileDirtyDraftsOnTemplateEdit preserves logged dirty items and adhoc movements while dropping clean or empty drafts`() {
+    val state = seedState()
+    val a1 = state.templates.getValue("A_1")
+    val backSquat = a1.items.first { it.exerciseName == "Back Squat" }
+    val cossack = a1.items.first { it.exerciseName == "Cossack Squat" }
+    val newItem = TemplateItem("a1_calf_raise", "Standing Calf Raise", BlockKind.STRENGTH, SetMode.NORMAL, "3×12", 3, "12")
+    val updatedA1 = a1.copy(items = listOf(cossack, newItem, backSquat))
+    val updatedState = state.copy(templates = state.templates + ("A_1" to updatedA1))
+
+    val dirtySquat = strengthDraft(backSquat.id, backSquat.exerciseName, SetMode.DENSE, "5", "3", "112.5", ProgressionSignal.PLUS, note = "PR", completed = true)
+    val adhoc = WorkoutDraftBuilder.createAdHocDraftEntry("Band Pull-Apart", BlockKind.STRENGTH, SetMode.NORMAL)
+    val otherSlotDraft = listOf(strengthDraft("b1_atg_split_squat", "ATG Split Squat", SetMode.DENSE, "5", "3", "55", completed = true))
+
+    val draftsBySlot = mapOf(
+      "2026-11-16|A_1|FULL" to listOf(dirtySquat, adhoc),
+      "2026-11-16|A_1|HALF_SETS" to listOf(strengthDraft(cossack.id, cossack.exerciseName, SetMode.NORMAL, "1", "10", "40", completed = false)),
+      "2026-11-17|B_1|FULL" to otherSlotDraft
+    )
+    val activeKeys = setOf("2026-11-16|A_1|FULL", "2026-11-17|B_1|FULL")
+
+    val (reconciled, nextActive) = WorkoutDraftBuilder.reconcileDirtyDraftsOnTemplateEdit(updatedA1, updatedState, draftsBySlot, activeKeys)
+    assertEquals(setOf("2026-11-16|A_1|FULL", "2026-11-17|B_1|FULL"), nextActive)
+    assertFalse("2026-11-16|A_1|HALF_SETS" in reconciled)
+    assertEquals(otherSlotDraft, reconciled["2026-11-17|B_1|FULL"])
+
+    val a1Reconciled = reconciled.getValue("2026-11-16|A_1|FULL")
+    assertEquals(listOf(cossack.id, newItem.id, backSquat.id, adhoc.itemId), a1Reconciled.map { it.itemId })
+    val keptSquat = a1Reconciled.first { it.itemId == backSquat.id }
+    assertTrue(keptSquat.isCompleted)
+    assertEquals("112.5", keptSquat.weightText)
+    assertEquals("PR", keptSquat.difficultyNote)
+    assertEquals(adhoc, a1Reconciled.last())
+
+    // Clearing all template items with no adhoc entries drops the newly empty dirty draft
+    val emptiedA1 = a1.copy(items = emptyList())
+    val (afterEmpty, afterEmptyKeys) = WorkoutDraftBuilder.reconcileDirtyDraftsOnTemplateEdit(
+      emptiedA1, updatedState.copy(templates = state.templates + ("A_1" to emptiedA1)),
+      mapOf("2026-11-16|A_1|FULL" to listOf(dirtySquat)), setOf("2026-11-16|A_1|FULL")
+    )
+    assertTrue(afterEmpty.isEmpty() && afterEmptyKeys.isEmpty())
   }
 }

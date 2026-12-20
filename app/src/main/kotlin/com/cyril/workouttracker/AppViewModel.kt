@@ -2,6 +2,7 @@ package com.cyril.workouttracker
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cyril.workouttracker.data.ActiveWorkoutDraftsSnapshot
@@ -20,6 +21,7 @@ import com.cyril.workouttracker.data.WodConfig
 import com.cyril.workouttracker.data.WorkoutDraftBuilder
 import com.cyril.workouttracker.data.WorkoutRepository
 import com.cyril.workouttracker.data.WorkoutTimeMode
+import com.cyril.workouttracker.data.writeUriBytesTruncated
 import com.cyril.workouttracker.hr.HeartRateConnectionState
 import com.cyril.workouttracker.hr.HeartRateMonitorCoordinator
 import com.cyril.workouttracker.timer.ActiveTimerUiState
@@ -28,6 +30,7 @@ import com.cyril.workouttracker.timer.TimerEngine
 import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
 import java.time.LocalDate
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -135,6 +138,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   fun toggleExpandedItem(itemId: String) { _expandedItemId.value = if (_expandedItemId.value == itemId) null else itemId }
   fun buildExportJson(): String = SessionStateReducer.exportJson(appState.value)
   fun buildExportCsv(): String = SessionStateReducer.exportCsv(appState.value)
+  fun exportJsonToUri(uri: Uri) = exportToUri(uri, "Exported plain JSON backup.") { buildExportJson().toByteArray() }
+  fun exportCsvToUri(uri: Uri) = exportToUri(uri, "Exported CSV log.") { buildExportCsv().toByteArray() }
+
+  private fun exportToUri(uri: Uri, successMsg: String, buildPayload: () -> ByteArray) {
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        writeUriBytesTruncated(
+          getApplication<Application>().contentResolver,
+          uri,
+          buildPayload(),
+          "Unable to open destination file for export."
+        )
+      }.onSuccess {
+        postMessage(successMsg)
+      }.onFailure {
+        postMessage(it.message ?: "Export failed.")
+      }
+    }
+  }
 
   private fun resetSlotSelectionUi() {
     _isCustomMode.value = false
@@ -469,9 +491,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun logStandaloneTimerDraft(title: String, draft: DraftEntryInput) {
+    val (cleanTitle, cleanDraft) = TimerEngine.normalizeStandaloneTimerLog(title, draft)
     val hrSummary = HeartRateMonitorCoordinator.snapshotSessionHr()
     viewModelScope.launch {
-      val saved = repository.commitWorkoutSession(today, null, title.ifBlank { "Timer Session" }, listOf(draft.copy(isCompleted = true)), hrSummary)
+      val saved = repository.commitWorkoutSession(today, null, cleanTitle, listOf(cleanDraft), hrSummary)
       if (saved != null) {
         HeartRateMonitorCoordinator.resetSessionHr()
         postMessage("Saved timer session: ${saved.title}")
@@ -488,8 +511,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
       ) {
         repository.setDateSlotOverride(displayedDateFor(), "")
       }
-      _activeDraftKeys.value = _activeDraftKeys.value.filterNot { it.contains("|${updated.slotId}|") }.toSet()
-      _draftsBySlot.value = _draftsBySlot.value.filterKeys { !it.contains("|${updated.slotId}|") }
+      val (reconciledDrafts, reconciledActive) = WorkoutDraftBuilder.reconcileDirtyDraftsOnTemplateEdit(
+        updatedTemplate = updated,
+        state = appState.value,
+        draftsBySlot = _draftsBySlot.value,
+        activeDraftKeys = _activeDraftKeys.value
+      )
+      _activeDraftKeys.value = reconciledActive
+      _draftsBySlot.value = reconciledDrafts
       repository.persistOrClearActiveDraftsNow(buildActiveDraftsSnapshot())
       postMessage("Updated template ${updated.title}")
     }

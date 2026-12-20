@@ -31,7 +31,6 @@ class WorkoutTimerService : Service() {
   override fun onCreate() {
     super.onCreate()
     ensureChannel()
-    acquirePartialWakeLock()
     val initial = currentNotificationModel() ?: TimerNotificationModel("Workout Timer", "Starting...", emptyList())
     startForegroundCompat(buildNotification(initial))
   }
@@ -46,11 +45,13 @@ class WorkoutTimerService : Service() {
     if (model == null) {
       startForegroundCompat(buildNotification(TimerNotificationModel("Workout Timer", "Finished", emptyList())))
       tickerJob?.cancel()
+      syncPartialWakeLock(false)
       stopForeground(STOP_FOREGROUND_REMOVE)
       stopSelf(startId)
       return START_NOT_STICKY
     }
     startForegroundCompat(buildNotification(model))
+    syncPartialWakeLock(WorkoutTimerCoordinator.hasAnyRunningTimer)
     startTickerLoop()
     return START_STICKY
   }
@@ -58,6 +59,7 @@ class WorkoutTimerService : Service() {
   private fun startTickerLoop() {
     if (!WorkoutTimerCoordinator.hasAnyRunningTimer) {
       tickerJob?.cancel()
+      syncPartialWakeLock(false)
       return
     }
     if (tickerJob?.isActive == true) return
@@ -65,17 +67,22 @@ class WorkoutTimerService : Service() {
       while (isActive) {
         delay(1000L)
         if (!WorkoutTimerCoordinator.hasAnyActiveUncompletedTimer) {
+          syncPartialWakeLock(false)
           stopSelf()
           return@launch
         }
         val model = currentNotificationModel()
         if (model == null) {
+          syncPartialWakeLock(false)
           stopSelf()
           return@launch
         }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         runCatching { nm.notify(NOTIFICATION_ID, buildNotification(model)) }
-        if (!WorkoutTimerCoordinator.hasAnyRunningTimer) return@launch
+        if (!WorkoutTimerCoordinator.hasAnyRunningTimer) {
+          syncPartialWakeLock(false)
+          return@launch
+        }
       }
     }
   }
@@ -86,19 +93,22 @@ class WorkoutTimerService : Service() {
   override fun onDestroy() {
     tickerJob?.cancel()
     serviceScope.cancel()
-    runCatching {
-      if (wakeLock?.isHeld == true) wakeLock?.release()
-    }
+    syncPartialWakeLock(false)
     super.onDestroy()
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
-  private fun acquirePartialWakeLock() {
+  private fun syncPartialWakeLock(shouldHold: Boolean) {
     runCatching {
-      val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-      wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WorkoutTracker::TimerWakeLock").apply {
-        acquire(2 * 60 * 60 * 1000L) // 2h safety cap
+      if (shouldHold) {
+        val lock = wakeLock ?: (getSystemService(Context.POWER_SERVICE) as PowerManager)
+          .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WorkoutTracker::TimerWakeLock")
+          .apply { setReferenceCounted(false) }
+          .also { wakeLock = it }
+        if (!lock.isHeld) lock.acquire(2 * 60 * 60 * 1000L) // 2h safety cap
+      } else if (wakeLock?.isHeld == true) {
+        wakeLock?.release()
       }
     }
   }

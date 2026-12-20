@@ -164,4 +164,25 @@ class TimerBuilderStateTest {
     assertEquals(90, malformed.stages.single().restSec)
     assertTrue(malformed.name.startsWith("Intervals"))
   }
+
+  @Test
+  fun `loading non-6-second FOR_TIME and AMRAP presets preserves exact seconds on round-trip`() {
+    val forTime45 = TimerPreset(
+      id = "ft_45",
+      name = "Sprint Cap",
+      stages = listOf(TimerStageConfig("s1", "For Time", TimerStageType.FOR_TIME, durationSec = 45))
+    )
+    val loadedFt = TimerBuilderState().loadPreset(forTime45)
+    assertEquals("0.75", loadedFt.forTimeCapMin)
+    assertEquals(45, loadedFt.toPreset(preserveSelectedId = true).stages.single().durationSec)
+
+    val amrap255 = TimerPreset(
+      id = "amrap_255",
+      name = "AMRAP 4:15",
+      stages = listOf(TimerStageConfig("s1", "AMRAP", TimerStageType.AMRAP, durationSec = 255))
+    )
+    val loadedAmrap = TimerBuilderState().loadPreset(amrap255)
+    assertEquals("4.25", loadedAmrap.amrapMin)
+    assertEquals(255, loadedAmrap.toPreset(preserveSelectedId = true).stages.single().durationSec)
+  }
 }

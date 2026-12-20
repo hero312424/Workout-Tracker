@@ -318,35 +318,44 @@ internal fun FullScreenClockCard(
           )
         }
         if (activeMovementLines.isNotEmpty() || nextMovementLines.isNotEmpty()) {
-          Surface(
-            color = palette.onCardColor.copy(alpha = 0.12f),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Column(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-              activeMovementLines.forEach { line ->
-                Text(line, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.onCardColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-              }
-              if (nextMovementLines.isNotEmpty()) {
-                Text(
-                  text = "Next: ${nextMovementLines.joinToString(" + ")}",
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.Medium,
-                  color = palette.onCardColor.copy(alpha = 0.78f),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-            }
-          }
+          ClockMovementPreviewCard(palette, activeMovementLines, nextMovementLines)
         }
         rightFooter?.let {
           Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.onCardColor.copy(alpha = 0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ClockMovementPreviewCard(
+  palette: TimerTonePalette,
+  activeMovementLines: List<String>,
+  nextMovementLines: List<String>
+) {
+  Surface(
+    color = palette.onCardColor.copy(alpha = 0.12f),
+    shape = RoundedCornerShape(16.dp),
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+      activeMovementLines.forEach { line ->
+        Text(line, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.onCardColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      if (nextMovementLines.isNotEmpty()) {
+        Text(
+          text = "Next: ${nextMovementLines.joinToString(" + ")}",
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Medium,
+          color = palette.onCardColor.copy(alpha = 0.78f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
       }
     }
   }

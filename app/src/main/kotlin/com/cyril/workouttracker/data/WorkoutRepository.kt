@@ -86,6 +86,25 @@ internal suspend fun pullMergeAndWriteVault(
   return toWrite
 }
 
+internal fun hydrateLoadedOrSeedState(loaded: PersistedAppState?): PersistedAppState {
+  if (loaded != null) {
+    return loaded.copy(
+      settings = loaded.settings.sanitized(),
+      templates = loaded.templates.ifEmpty { SeedTemplates.buildCleanSeed().templates }
+    )
+  }
+  val seed = SeedTemplates.buildCleanSeed()
+  return PersistedAppState(
+    seededVersion = SeedTemplates.CURRENT_SEED_VERSION,
+    settings = AppSettings(anchorMondayIso = "2026-11-16", updatedAtEpochMs = 0L),
+    templates = seed.templates,
+    sessions = emptyList(),
+    seedBaselines = seed.baselines,
+    latestByItem = seed.baselines,
+    timerPresets = seed.timerPresets
+  )
+}
+
 internal fun decryptVaultForKeyChange(
   existingBytes: ByteArray,
   newKey: String,
@@ -144,26 +163,12 @@ class WorkoutRepository(private val appContext: Context) {
   }
 
   private fun loadOrSeedInitialState(): PersistedAppState {
-    if (stateFile.exists()) {
-      runCatching {
-        val loaded = json.decodeFromString<PersistedAppState>(stateFile.readText())
-        if (loaded.templates.isNotEmpty() || loaded.sessions.isNotEmpty()) {
-          return loaded.copy(settings = loaded.settings.sanitized())
-        }
-      }
-    }
-    val seed = SeedTemplates.buildCleanSeed()
-    val initial = PersistedAppState(
-      seededVersion = SeedTemplates.CURRENT_SEED_VERSION,
-      settings = AppSettings(anchorMondayIso = "2026-11-16", updatedAtEpochMs = 0L),
-      templates = seed.templates,
-      sessions = emptyList(),
-      seedBaselines = seed.baselines,
-      latestByItem = seed.baselines,
-      timerPresets = seed.timerPresets
-    )
-    persistDisk(initial)
-    return initial
+    val loaded = if (stateFile.exists()) {
+      runCatching { json.decodeFromString<PersistedAppState>(stateFile.readText()) }.getOrNull()
+    } else null
+    val hydrated = hydrateLoadedOrSeedState(loaded)
+    if (loaded == null || hydrated != loaded) persistDisk(hydrated)
+    return hydrated
   }
 
   private fun loadVaultConfig(): DriveVaultConfig {

@@ -1,2 +1,2 @@
 # Workout-Tracker
-Workout Tracker with enrcrypted Google Drive Backup
+Workout Tracker with encrypted Google Drive Backup

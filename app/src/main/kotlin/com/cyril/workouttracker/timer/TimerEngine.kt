@@ -213,45 +213,9 @@ object TimerEngine {
       isRunning = isRunning
     )
     return when (stage.type) {
-      TimerStageType.EMOM -> {
-        val intervalMs = stage.intervalSec.coerceAtLeast(5) * 1000L
-        val totalRounds = stage.rounds.coerceAtLeast(1)
-        val roundIdx = (inStageMs / intervalMs).toInt().coerceIn(0, totalRounds - 1)
-        val inRoundMs = inStageMs % intervalMs
-        val remSec = ceilSeconds(intervalMs - inRoundMs)
-        val (activeLines, nextLines) = stage.wodConfig?.activeAndNextMovementLines(roundIdx + 1, totalRounds)
-          ?: (emptyList<String>() to emptyList())
-        base.copy(
-          currentRound = roundIdx + 1,
-          totalRounds = totalRounds,
-          displaySeconds = remSec,
-          phaseProgress = (inRoundMs.toFloat() / intervalMs.toFloat()).coerceIn(0f, 1f),
-          countdownBannerSeconds = countdownWindow(remSec),
-          activeMovementLines = activeLines,
-          nextMovementLines = nextLines
-        )
-      }
-
+      TimerStageType.EMOM -> evaluateEmomStage(base, stage, inStageMs)
       TimerStageType.INTERVAL -> evaluateIntervalStage(base, stage, nextStageLabel, inStageMs)
-
-      TimerStageType.FOR_TIME -> {
-        val elapsedSec = (inStageMs / 1000L).toInt()
-        val capSec = if (stage.durationSec > 0) stage.durationSec else 0
-        val remCapBanner = if (capSec > 0) (capSec - elapsedSec).takeIf { it in 1..10 } else null
-        val minBanner = (60 - (elapsedSec % 60)).takeIf { it in 1..10 }
-        val (activeLines, nextLines) = stage.wodConfig?.activeAndNextMovementLines(manualCounter + 1, stage.rounds.coerceAtLeast(1))
-          ?: (emptyList<String>() to emptyList())
-        base.copy(
-          currentRound = manualCounter + 1,
-          totalRounds = stage.rounds.coerceAtLeast(1),
-          displaySeconds = elapsedSec,
-          phaseProgress = if (stageLenMs > 0L) (inStageMs.toFloat() / stageLenMs.toFloat()).coerceIn(0f, 1f) else 0f,
-          countdownBannerSeconds = remCapBanner ?: minBanner,
-          activeMovementLines = activeLines,
-          nextMovementLines = nextLines
-        )
-      }
-
+      TimerStageType.FOR_TIME -> evaluateForTimeStage(base, stage, inStageMs, stageLenMs, manualCounter)
       TimerStageType.AMRAP, TimerStageType.TRANSITION_REST -> {
         val remSec = ceilSeconds(stageLenMs - inStageMs)
         val isRest = stage.type == TimerStageType.TRANSITION_REST
@@ -273,6 +237,53 @@ object TimerEngine {
         )
       }
     }
+  }
+
+  private fun evaluateEmomStage(
+    base: TimerRuntimeSnapshot,
+    stage: TimerStageConfig,
+    inStageMs: Long
+  ): TimerRuntimeSnapshot {
+    val intervalMs = stage.intervalSec.coerceAtLeast(5) * 1000L
+    val totalRounds = stage.rounds.coerceAtLeast(1)
+    val roundIdx = (inStageMs / intervalMs).toInt().coerceIn(0, totalRounds - 1)
+    val inRoundMs = inStageMs % intervalMs
+    val remSec = ceilSeconds(intervalMs - inRoundMs)
+    val (activeLines, nextLines) = stage.wodConfig?.activeAndNextMovementLines(roundIdx + 1, totalRounds)
+      ?: (emptyList<String>() to emptyList())
+    return base.copy(
+      currentRound = roundIdx + 1,
+      totalRounds = totalRounds,
+      displaySeconds = remSec,
+      phaseProgress = (inRoundMs.toFloat() / intervalMs.toFloat()).coerceIn(0f, 1f),
+      countdownBannerSeconds = countdownWindow(remSec),
+      activeMovementLines = activeLines,
+      nextMovementLines = nextLines
+    )
+  }
+
+  private fun evaluateForTimeStage(
+    base: TimerRuntimeSnapshot,
+    stage: TimerStageConfig,
+    inStageMs: Long,
+    stageLenMs: Long,
+    manualCounter: Int
+  ): TimerRuntimeSnapshot {
+    val elapsedSec = (inStageMs / 1000L).toInt()
+    val capSec = if (stage.durationSec > 0) stage.durationSec else 0
+    val remCapBanner = if (capSec > 0) (capSec - elapsedSec).takeIf { it in 1..10 } else null
+    val minBanner = (60 - (elapsedSec % 60)).takeIf { it in 1..10 }
+    val (activeLines, nextLines) = stage.wodConfig?.activeAndNextMovementLines(manualCounter + 1, stage.rounds.coerceAtLeast(1))
+      ?: (emptyList<String>() to emptyList())
+    return base.copy(
+      currentRound = manualCounter + 1,
+      totalRounds = stage.rounds.coerceAtLeast(1),
+      displaySeconds = elapsedSec,
+      phaseProgress = if (stageLenMs > 0L) (inStageMs.toFloat() / stageLenMs.toFloat()).coerceIn(0f, 1f) else 0f,
+      countdownBannerSeconds = remCapBanner ?: minBanner,
+      activeMovementLines = activeLines,
+      nextMovementLines = nextLines
+    )
   }
 
   private fun evaluateIntervalStage(
@@ -339,12 +350,22 @@ object TimerEngine {
     }
   }
 
+  fun normalizeStandaloneTimerLog(title: String, draft: DraftEntryInput): Pair<String, DraftEntryInput> {
+    val cleanTitle = title.trim().ifEmpty { draft.exerciseName.trim().ifEmpty { "Timer Session" } }
+    val cleanDraft = draft.copy(
+      exerciseName = draft.exerciseName.trim().ifEmpty { cleanTitle },
+      isCompleted = true
+    )
+    return cleanTitle to cleanDraft
+  }
+
   /**
    * Builds a pre-populated [DraftEntryInput] from a finished (or stopped) timer run
    * so the user only needs to enter Avg Power (W), Difficulty, and + / = / −.
    */
   fun buildLogDraftFromRun(preset: TimerPreset, finalSnapshot: TimerRuntimeSnapshot): DraftEntryInput {
-    val totalMin = String.format(Locale.US, "%.1f", finalSnapshot.totalWorkoutElapsedSec / 60.0)
+    val elapsedSec = finalSnapshot.totalWorkoutElapsedSec.coerceAtLeast(0)
+    val totalMin = String.format(Locale.US, if (elapsedSec % 6 == 0) "%.1f" else "%.2f", elapsedSec / 60.0)
     val wodStage = preset.stages.firstOrNull { it.wodConfig != null }
     if (wodStage != null) {
       return DraftEntryInput(

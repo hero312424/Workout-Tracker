@@ -1,5 +1,7 @@
 package com.cyril.workouttracker
 
+import com.cyril.workouttracker.data.AppSettings
+import com.cyril.workouttracker.data.DateSlotOverride
 import com.cyril.workouttracker.data.DriveSyncStatus
 import com.cyril.workouttracker.data.DriveVaultConfig
 import com.cyril.workouttracker.data.PersistedAppState
@@ -12,6 +14,7 @@ import com.cyril.workouttracker.data.TimerStageConfig
 import com.cyril.workouttracker.data.TimerStageType
 import com.cyril.workouttracker.data.VaultCrypto
 import com.cyril.workouttracker.data.VaultDecryptionException
+import com.cyril.workouttracker.data.hydrateLoadedOrSeedState
 import com.cyril.workouttracker.data.pullMergeAndWriteVault
 import com.cyril.workouttracker.data.shouldSyncVaultOnResume
 import java.io.IOException
@@ -328,5 +331,40 @@ class VaultTombstoneAndPullMergeTest {
     assertTrue(shouldSyncVaultOnResume(configured.copy(lastSyncedEpochMs = 0L), DriveSyncStatus.Unconfigured, 0L, 100_000L))
     // Backwards clock skew still allows stale recovery instead of locking out sync
     assertTrue(shouldSyncVaultOnResume(configured, synced, 100_000L, 50_000L))
+  }
+
+  @Test
+  fun `hydrateLoadedOrSeedState preserves presets settings overrides and tombstones when templates and sessions are empty`() {
+    val fresh = hydrateLoadedOrSeedState(null)
+    assertEquals(14, fresh.templates.size)
+    assertEquals(4, fresh.timerPresets.size)
+
+    val customPreset = preset("p_custom", "My Tabata", 4_000L)
+    val baseline = strengthEntry("a1_squat", "Back Squat", weight = "100", date = "2026-11-01")
+    val emptyTemplatesAndSessions = PersistedAppState(
+      seededVersion = 2,
+      settings = AppSettings(anchorMondayIso = "2026-11-23", weightStepKg = 99.0, normalRestSec = 150, updatedAtEpochMs = 5_000L),
+      templates = emptyMap(),
+      dateSlotOverrides = mapOf("2026-11-25" to DateSlotOverride("2026-11-25", "B_1", 6_000L)),
+      sessions = emptyList(),
+      seedBaselines = mapOf(baseline.itemId to baseline),
+      latestByItem = mapOf(baseline.itemId to baseline),
+      timerPresets = listOf(customPreset),
+      deletedSessionIds = mapOf("s_deleted" to 7_000L),
+      deletedPresetIds = mapOf("p_deleted" to 8_000L)
+    )
+
+    val hydrated = hydrateLoadedOrSeedState(emptyTemplatesAndSessions)
+    assertEquals(14, hydrated.templates.size)
+    assertEquals(AppSettings.MAX_WEIGHT_STEP_KG, hydrated.settings.weightStepKg, 0.001)
+    assertEquals(150, hydrated.settings.normalRestSec)
+    assertEquals(listOf(customPreset), hydrated.timerPresets)
+    assertEquals(emptyTemplatesAndSessions.seedBaselines, hydrated.seedBaselines)
+    assertEquals(emptyTemplatesAndSessions.dateSlotOverrides, hydrated.dateSlotOverrides)
+    assertEquals(mapOf("s_deleted" to 7_000L), hydrated.deletedSessionIds)
+    assertEquals(mapOf("p_deleted" to 8_000L), hydrated.deletedPresetIds)
+
+    val populated = seedState()
+    assertEquals(populated.templates, hydrateLoadedOrSeedState(populated).templates)
   }
 }

@@ -19,6 +19,23 @@ if [[ ! "$REPO_SLUG" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
 fi
 
 if [[ "$DRY_RUN" == false ]]; then
+  if [[ ! -f "keystore.properties" ]]; then
+    echo "Error: keystore.properties not found; refusing to publish a debug-signed release APK." >&2
+    exit 1
+  fi
+  STORE_FILE="$(awk -F= '/^[[:space:]]*storeFile[[:space:]]*=/{sub(/^[^=]*=/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit}' keystore.properties)"
+  if [[ -z "$STORE_FILE" ]]; then
+    echo "Error: storeFile is not configured in keystore.properties." >&2
+    exit 1
+  fi
+  RESOLVED_STORE_FILE="$STORE_FILE"
+  if [[ "$STORE_FILE" != /* ]]; then
+    RESOLVED_STORE_FILE="app/$STORE_FILE"
+  fi
+  if [[ ! -f "$RESOLVED_STORE_FILE" ]]; then
+    echo "Error: Release keystore configured in keystore.properties was not found on disk." >&2
+    exit 1
+  fi
   if [[ -n "$(git status --porcelain)" ]]; then
     echo "Error: Working tree has uncommitted changes. Commit or stash before publishing." >&2
     exit 1

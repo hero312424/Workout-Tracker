@@ -223,49 +223,28 @@ private fun TemplateAddExerciseCard(
 
   Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("Add Exercise / WOD", style = MaterialTheme.typography.labelLarge, color = cs.primary)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          if (newItemKind != BlockKind.WOD) {
-            TextButton(onClick = { showPicker = !showPicker }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
-              Text(if (showPicker) "Hide Wheel" else "Pick Saved", fontSize = 11.sp)
-            }
+      TemplateAddCardHeader(
+        showPickerButton = newItemKind != BlockKind.WOD,
+        showPicker = showPicker,
+        showBulkPaste = showBulkPaste,
+        onTogglePicker = { showPicker = !showPicker },
+        onToggleBulkPaste = onToggleBulkPaste
+      )
+      TemplateNewItemFields(
+        catalog, showPicker, newItemName, newItemKind, newItemSetMode, newItemTarget, newItemKbSwap, newWodConfig,
+        onNameChange = { newItemName = it },
+        onPickCatalog = { picked ->
+          newItemName = picked.displayName
+          if (picked.lastKind != BlockKind.WOD) {
+            newItemKind = picked.lastKind
+            newItemSetMode = picked.lastSetMode
           }
-          TextButton(onClick = onToggleBulkPaste, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
-            Text(if (showBulkPaste) "Hide Bulk" else "Bulk Paste", fontSize = 11.sp)
-          }
-        }
-      }
-      if (showPicker && newItemKind != BlockKind.WOD) {
-        ExercisePickerWheel(
-          catalog = catalog,
-          query = newItemName,
-          onQueryChange = { newItemName = it },
-          onSelect = { picked ->
-            newItemName = picked.displayName
-            if (picked.lastKind != BlockKind.WOD) {
-              newItemKind = picked.lastKind
-              newItemSetMode = picked.lastSetMode
-            }
-          },
-          label = "Search or pick exercise"
-        )
-      } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          CompactField(if (newItemKind == BlockKind.WOD) "WOD Title" else "Exercise / Interval Name", newItemName, KeyboardType.Text, { newItemName = it }, Modifier.weight(1.4f))
-          if (newItemKind != BlockKind.WOD) {
-            CompactField("Target (e.g. 2×10)", newItemTarget, KeyboardType.Text, { newItemTarget = it }, Modifier.weight(0.9f))
-          }
-        }
-      }
-      if (newItemKind == BlockKind.WOD) {
-        WodConfigEditor(wodConfig = newWodConfig, catalog = catalog, onChange = { newWodConfig = it })
-      } else if (newItemKind == BlockKind.STRENGTH) {
-        SetModeSegmentedRow(selected = newItemSetMode, onSelect = { newItemSetMode = it })
-        if (newItemSetMode == SetMode.DENSE) {
-          CompactField("Quick KB Swap (optional, e.g. KB Swings)", newItemKbSwap, KeyboardType.Text, { newItemKbSwap = it }, Modifier.fillMaxWidth())
-        }
-      }
+        },
+        onTargetChange = { newItemTarget = it },
+        onSetModeChange = { newItemSetMode = it },
+        onKbSwapChange = { newItemKbSwap = it },
+        onWodConfigChange = { newWodConfig = it }
+      )
       Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         BlockKindChipRow(
           selected = newItemKind,
@@ -294,6 +273,73 @@ private fun TemplateAddExerciseCard(
           modifier = Modifier.height(34.dp)
         ) { Text("+ Add", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
       }
+    }
+  }
+}
+
+@Composable
+private fun TemplateAddCardHeader(
+  showPickerButton: Boolean,
+  showPicker: Boolean,
+  showBulkPaste: Boolean,
+  onTogglePicker: () -> Unit,
+  onToggleBulkPaste: () -> Unit
+) {
+  val cs = MaterialTheme.colorScheme
+  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Text("Add Exercise / WOD", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+      if (showPickerButton) {
+        TextButton(onClick = onTogglePicker, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
+          Text(if (showPicker) "Hide Wheel" else "Pick Saved", fontSize = 11.sp)
+        }
+      }
+      TextButton(onClick = onToggleBulkPaste, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
+        Text(if (showBulkPaste) "Hide Bulk" else "Bulk Paste", fontSize = 11.sp)
+      }
+    }
+  }
+}
+
+@Composable
+private fun TemplateNewItemFields(
+  catalog: List<CatalogExercise>,
+  showPicker: Boolean,
+  newItemName: String,
+  newItemKind: BlockKind,
+  newItemSetMode: SetMode,
+  newItemTarget: String,
+  newItemKbSwap: String,
+  newWodConfig: WodConfig,
+  onNameChange: (String) -> Unit,
+  onPickCatalog: (CatalogExercise) -> Unit,
+  onTargetChange: (String) -> Unit,
+  onSetModeChange: (SetMode) -> Unit,
+  onKbSwapChange: (String) -> Unit,
+  onWodConfigChange: (WodConfig) -> Unit
+) {
+  if (showPicker && newItemKind != BlockKind.WOD) {
+    ExercisePickerWheel(
+      catalog = catalog,
+      query = newItemName,
+      onQueryChange = onNameChange,
+      onSelect = onPickCatalog,
+      label = "Search or pick exercise"
+    )
+  } else {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      CompactField(if (newItemKind == BlockKind.WOD) "WOD Title" else "Exercise / Interval Name", newItemName, KeyboardType.Text, onNameChange, Modifier.weight(1.4f))
+      if (newItemKind != BlockKind.WOD) {
+        CompactField("Target (e.g. 2×10)", newItemTarget, KeyboardType.Text, onTargetChange, Modifier.weight(0.9f))
+      }
+    }
+  }
+  if (newItemKind == BlockKind.WOD) {
+    WodConfigEditor(wodConfig = newWodConfig, catalog = catalog, onChange = onWodConfigChange)
+  } else if (newItemKind == BlockKind.STRENGTH) {
+    SetModeSegmentedRow(selected = newItemSetMode, onSelect = onSetModeChange)
+    if (newItemSetMode == SetMode.DENSE) {
+      CompactField("Quick KB Swap (optional, e.g. KB Swings)", newItemKbSwap, KeyboardType.Text, onKbSwapChange, Modifier.fillMaxWidth())
     }
   }
 }

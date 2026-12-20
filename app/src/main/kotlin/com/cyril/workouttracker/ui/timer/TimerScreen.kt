@@ -45,6 +45,7 @@ import com.cyril.workouttracker.data.TimerPreset
 import com.cyril.workouttracker.data.TimerStageConfig
 import com.cyril.workouttracker.data.TimerStageType
 import com.cyril.workouttracker.data.formatSecondsShort
+import com.cyril.workouttracker.data.formatSecondsToMinutesText
 import com.cyril.workouttracker.data.parseDurationToSeconds
 import com.cyril.workouttracker.data.parseMinutesToSeconds
 import com.cyril.workouttracker.timer.ActiveTimerUiState
@@ -53,7 +54,6 @@ import com.cyril.workouttracker.ui.hr.HeartRateHeaderPill
 import com.cyril.workouttracker.ui.train.CompactField
 import com.cyril.workouttracker.ui.train.ProgressionSignalSelector
 import com.cyril.workouttracker.ui.train.WodTimerTopBar
-import java.util.Locale
 import java.util.UUID
 
 internal enum class BuilderTab { EMOM, INTERVALS, FOR_TIME, AMRAP, COMBINED }
@@ -85,8 +85,8 @@ internal data class TimerBuilderState(
     return when (st.type) {
       TimerStageType.EMOM -> base.copy(tab = BuilderTab.EMOM, emomRounds = st.rounds.toString(), emomSec = st.intervalSec.toString())
       TimerStageType.INTERVAL -> base.copy(tab = BuilderTab.INTERVALS, intRounds = st.rounds.toString(), intWork = st.workSec.toString(), intRest = st.restSec.toString())
-      TimerStageType.FOR_TIME -> base.copy(tab = BuilderTab.FOR_TIME, forTimeCapMin = formatMinutes(st.durationSec))
-      TimerStageType.AMRAP -> base.copy(tab = BuilderTab.AMRAP, amrapMin = formatMinutes(st.durationSec))
+      TimerStageType.FOR_TIME -> base.copy(tab = BuilderTab.FOR_TIME, forTimeCapMin = formatSecondsToMinutesText(st.durationSec))
+      TimerStageType.AMRAP -> base.copy(tab = BuilderTab.AMRAP, amrapMin = formatSecondsToMinutesText(st.durationSec))
       TimerStageType.TRANSITION_REST -> base.copy(tab = BuilderTab.COMBINED, combinedStages = preset.stages)
     }
   }
@@ -129,10 +129,6 @@ internal data class TimerBuilderState(
     ) selectedPresetId else "preset_${UUID.randomUUID().toString().take(8)}"
     return TimerPreset(id = id, name = name, prepCountdownSec = prep, stages = stages, updatedAtEpochMs = nowEpochMs)
   }
-
-  private fun formatMinutes(sec: Int): String =
-    if (sec % 60 == 0) (sec / 60).toString()
-    else String.format(Locale.US, "%.1f", sec / 60.0).trimEnd('0').trimEnd('.')
 }
 
 @Composable

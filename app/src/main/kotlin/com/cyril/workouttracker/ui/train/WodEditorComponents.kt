@@ -147,40 +147,48 @@ internal fun WodConfigEditor(
       )
     }
 
-    val activeStations = remember(wodConfig.movements) { wodConfig.stationCycle() }
-    wodConfig.movements.forEachIndexed { idx, mv ->
-      key(mv.id) {
-        val displayStationPos = activeStations.indexOf(mv.stationIndex.coerceAtLeast(0))
-          .let { if (it >= 0) it else mv.stationIndex.coerceAtLeast(0) }
-        WodMovementRow(
-          index = idx,
-          totalCount = wodConfig.movements.size,
-          movement = mv,
-          showStationChip = wodConfig.format == WodFormat.EMOM && wodConfig.emomMode == EmomMode.ALTERNATING,
-          stationChipLabel = WodConfig.stationLabel(displayStationPos),
-          onCycleStation = {
-            val maxStation = wodConfig.movements.lastIndex.coerceAtLeast(0)
-            val nextStation = if (mv.stationIndex >= maxStation) 0 else mv.stationIndex + 1
-            val updated = wodConfig.movements.mapIndexed { i, m -> if (i == idx) m.copy(stationIndex = nextStation) else m }
-            onChange(wodConfig.copy(movements = updated))
-          },
-          onUpdate = { updatedMv ->
-            val updated = wodConfig.movements.mapIndexed { i, m -> if (i == idx) updatedMv else m }
-            onChange(wodConfig.copy(movements = updated))
-          },
-          onMove = { from, to ->
-            if (from in wodConfig.movements.indices && to in wodConfig.movements.indices) {
-              val list = wodConfig.movements.toMutableList()
-              val moved = list.removeAt(from)
-              list.add(to, moved)
-              onChange(wodConfig.copy(movements = list))
-            }
-          },
-          onDelete = {
-            onChange(wodConfig.copy(movements = wodConfig.movements.filterIndexed { i, _ -> i != idx }))
+    WodMovementsListSection(wodConfig = wodConfig, onChange = onChange)
+  }
+}
+
+@Composable
+private fun WodMovementsListSection(
+  wodConfig: WodConfig,
+  onChange: (WodConfig) -> Unit
+) {
+  val activeStations = remember(wodConfig.movements) { wodConfig.stationCycle() }
+  wodConfig.movements.forEachIndexed { idx, mv ->
+    key(mv.id) {
+      val displayStationPos = activeStations.indexOf(mv.stationIndex.coerceAtLeast(0))
+        .let { if (it >= 0) it else mv.stationIndex.coerceAtLeast(0) }
+      WodMovementRow(
+        index = idx,
+        totalCount = wodConfig.movements.size,
+        movement = mv,
+        showStationChip = wodConfig.format == WodFormat.EMOM && wodConfig.emomMode == EmomMode.ALTERNATING,
+        stationChipLabel = WodConfig.stationLabel(displayStationPos),
+        onCycleStation = {
+          val maxStation = wodConfig.movements.lastIndex.coerceAtLeast(0)
+          val nextStation = if (mv.stationIndex >= maxStation) 0 else mv.stationIndex + 1
+          val updated = wodConfig.movements.mapIndexed { i, m -> if (i == idx) m.copy(stationIndex = nextStation) else m }
+          onChange(wodConfig.copy(movements = updated))
+        },
+        onUpdate = { updatedMv ->
+          val updated = wodConfig.movements.mapIndexed { i, m -> if (i == idx) updatedMv else m }
+          onChange(wodConfig.copy(movements = updated))
+        },
+        onMove = { from, to ->
+          if (from in wodConfig.movements.indices && to in wodConfig.movements.indices) {
+            val list = wodConfig.movements.toMutableList()
+            val moved = list.removeAt(from)
+            list.add(to, moved)
+            onChange(wodConfig.copy(movements = list))
           }
-        )
-      }
+        },
+        onDelete = {
+          onChange(wodConfig.copy(movements = wodConfig.movements.filterIndexed { i, _ -> i != idx }))
+        }
+      )
     }
   }
 }

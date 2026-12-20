@@ -51,7 +51,6 @@ internal fun ExercisePickerWheel(
   label: String = "Exercise Name",
   modifier: Modifier = Modifier
 ) {
-  val cs = MaterialTheme.colorScheme
   var filterText by remember { mutableStateOf("") }
   LaunchedEffect(query) { if (query.isEmpty()) filterText = "" }
   val filtered = remember(catalog, filterText) { ExerciseCatalog.filterCatalog(catalog, filterText) }
@@ -60,21 +59,23 @@ internal fun ExercisePickerWheel(
     cleanQueryKey.isNotEmpty() && catalog.any { it.key == cleanQueryKey }
   }
   val listState = rememberLazyListState()
-  val snapFling = rememberSnapFlingBehavior(lazyListState = listState)
   val scope = rememberCoroutineScope()
   var userScrolled by remember { mutableStateOf(false) }
   var programmaticScroll by remember { mutableStateOf(false) }
 
-  val centerIndex by remember {
-    derivedStateOf {
-      val layout = listState.layoutInfo
-      if (layout.visibleItemsInfo.isEmpty()) 0
-      else {
-        val mid = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
-        layout.visibleItemsInfo.minByOrNull { kotlin.math.abs((it.offset + it.size / 2) - mid) }?.index ?: 0
+  fun launchProgrammaticScroll(block: suspend () -> Unit) {
+    userScrolled = false
+    scope.launch {
+      programmaticScroll = true
+      try {
+        block()
+      } finally {
+        programmaticScroll = false
       }
     }
   }
+
+  val centerIndex by remember { derivedStateOf { findCenterIndex(listState.layoutInfo) } }
 
   LaunchedEffect(listState.isScrollInProgress) {
     if (listState.isScrollInProgress) {
@@ -94,11 +95,7 @@ internal fun ExercisePickerWheel(
       onValueChange = { next ->
         filterText = next
         onQueryChange(next)
-        scope.launch {
-          programmaticScroll = true
-          listState.scrollToItem(0)
-          programmaticScroll = false
-        }
+        launchProgrammaticScroll { listState.scrollToItem(0) }
       },
       label = { Text(label, fontSize = 12.sp) },
       singleLine = true,
@@ -107,75 +104,96 @@ internal fun ExercisePickerWheel(
     )
 
     if (filtered.isNotEmpty()) {
-      Box(
-        modifier = Modifier.fillMaxWidth().height(132.dp),
-        contentAlignment = Alignment.Center
-      ) {
-        Surface(
-          color = cs.primaryContainer.copy(alpha = 0.45f),
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth().height(44.dp)
-        ) {}
-
-        LazyColumn(
-          state = listState,
-          flingBehavior = snapFling,
-          contentPadding = PaddingValues(vertical = 44.dp),
-          modifier = Modifier.fillMaxWidth().height(132.dp)
-        ) {
-          itemsIndexed(filtered, key = { _, item -> item.key }) { idx, item ->
-            val isCentered = idx == centerIndex
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .clickable {
-                  onSelect(item)
-                  scope.launch {
-                    programmaticScroll = true
-                    listState.animateScrollToItem(idx)
-                    programmaticScroll = false
-                  }
-                }
-                .padding(horizontal = 12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-              Text(
-                text = item.displayName,
-                fontSize = if (isCentered) 14.sp else 12.sp,
-                fontWeight = if (isCentered) FontWeight.Bold else FontWeight.Normal,
-                color = if (isCentered) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.72f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-              )
-              Text(
-                text = shortKindTag(item.lastKind),
-                fontSize = 10.sp,
-                color = if (isCentered) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.6f)
-              )
-            }
-          }
+      ExerciseWheelViewport(
+        filtered = filtered,
+        listState = listState,
+        centerIndex = centerIndex,
+        onItemClick = { idx, item ->
+          onSelect(item)
+          launchProgrammaticScroll { listState.animateScrollToItem(idx) }
         }
-      }
+      )
     }
 
     if (query.isNotBlank() && !hasExactMatch) {
-      Surface(
-        color = cs.secondaryContainer,
-        shape = CircleShape,
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Text(
-          text = "+ Create \"${query.trim()}\"",
-          fontSize = 12.sp,
-          fontWeight = FontWeight.SemiBold,
-          color = cs.onSecondaryContainer,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
+      CreateExerciseHintChip(query = query)
+    }
+  }
+}
+
+private fun findCenterIndex(layout: androidx.compose.foundation.lazy.LazyListLayoutInfo): Int {
+  if (layout.visibleItemsInfo.isEmpty()) return 0
+  val mid = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+  return layout.visibleItemsInfo.minByOrNull { kotlin.math.abs((it.offset + it.size / 2) - mid) }?.index ?: 0
+}
+
+@Composable
+private fun CreateExerciseHintChip(query: String) {
+  val cs = MaterialTheme.colorScheme
+  Surface(color = cs.secondaryContainer, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
+    Text(
+      text = "+ Create \"${query.trim()}\"",
+      fontSize = 12.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = cs.onSecondaryContainer,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+    )
+  }
+}
+
+@Composable
+private fun ExerciseWheelViewport(
+  filtered: List<CatalogExercise>,
+  listState: androidx.compose.foundation.lazy.LazyListState,
+  centerIndex: Int,
+  onItemClick: (Int, CatalogExercise) -> Unit
+) {
+  val cs = MaterialTheme.colorScheme
+  val snapFling = rememberSnapFlingBehavior(lazyListState = listState)
+  Box(
+    modifier = Modifier.fillMaxWidth().height(132.dp),
+    contentAlignment = Alignment.Center
+  ) {
+    Surface(
+      color = cs.primaryContainer.copy(alpha = 0.45f),
+      shape = RoundedCornerShape(12.dp),
+      modifier = Modifier.fillMaxWidth().height(44.dp)
+    ) {}
+
+    LazyColumn(
+      state = listState,
+      flingBehavior = snapFling,
+      contentPadding = PaddingValues(vertical = 44.dp),
+      modifier = Modifier.fillMaxWidth().height(132.dp)
+    ) {
+      itemsIndexed(filtered, key = { _, item -> item.key }) { idx, item ->
+        val isCentered = idx == centerIndex
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clickable { onItemClick(idx, item) }
+            .padding(horizontal = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+          Text(
+            text = item.displayName,
+            fontSize = if (isCentered) 14.sp else 12.sp,
+            fontWeight = if (isCentered) FontWeight.Bold else FontWeight.Normal,
+            color = if (isCentered) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.72f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+          )
+          Text(
+            text = shortKindTag(item.lastKind),
+            fontSize = 10.sp,
+            color = if (isCentered) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.6f)
+          )
+        }
       }
     }
   }

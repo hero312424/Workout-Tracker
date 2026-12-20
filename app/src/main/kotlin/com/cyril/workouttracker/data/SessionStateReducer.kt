@@ -408,7 +408,7 @@ object SessionStateReducer {
   fun exportCsv(state: PersistedAppState): String {
     fun esc(value: String?): String {
       val v = value.orEmpty()
-      return if (v.contains(',') || v.contains('"') || v.contains('\n')) {
+      return if (v.contains(',') || v.contains('"') || v.contains('\n') || v.contains('\r')) {
         "\"${v.replace("\"", "\"\"")}\""
       } else v
     }

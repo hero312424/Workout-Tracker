@@ -65,14 +65,14 @@ object ExerciseProgressionAnalyzer {
     targetKey: String,
     requestedKind: BlockKind?
   ): Boolean {
-    if (cleanId.startsWith("kb_")) return entry.itemId == cleanId
+    if (ExerciseCatalog.isQuickIsolatedItemId(cleanId)) return entry.itemId == cleanId
     val isWodRequest = requestedKind == BlockKind.WOD
     if (isWodRequest) {
       if (entry.kind != BlockKind.WOD) return false
       return (cleanId.isNotEmpty() && entry.itemId == cleanId) ||
         (targetKey.isNotEmpty() && ExerciseCatalog.canonicalExerciseKey(entry.exerciseName) == targetKey)
     }
-    if (entry.itemId.startsWith("kb_")) return false
+    if (ExerciseCatalog.isQuickIsolatedItemId(entry.itemId)) return false
     if (entry.kind == BlockKind.WOD) {
       return requestedKind == null && cleanId.isNotEmpty() && entry.itemId == cleanId
     }
@@ -139,7 +139,7 @@ object ExerciseProgressionAnalyzer {
     val byIsolatedKey = allMatches.groupBy { (_, entry) ->
       val key = ExerciseCatalog.canonicalExerciseKey(entry.exerciseName)
       when {
-        entry.itemId.startsWith("kb_") -> "kb:${entry.itemId}"
+        ExerciseCatalog.isQuickIsolatedItemId(entry.itemId) -> "quick:${entry.itemId}"
         entry.kind == BlockKind.WOD -> "wod:$key"
         else -> "std:$key"
       }
@@ -148,7 +148,7 @@ object ExerciseProgressionAnalyzer {
       compareBy<List<MatchedEntry>>(
         { group -> if (ExerciseCatalog.canonicalExerciseKey(group.first().entry.exerciseName) == qKey) 1 else 0 },
         { group -> if (ExerciseCatalog.canonicalExerciseKey(group.first().entry.exerciseName).startsWith(qKey)) 1 else 0 },
-        { group -> if (group.first().entry.kind != BlockKind.WOD && !group.first().entry.itemId.startsWith("kb_")) 1 else 0 },
+        { group -> if (group.first().entry.kind != BlockKind.WOD && !ExerciseCatalog.isQuickIsolatedItemId(group.first().entry.itemId)) 1 else 0 },
         { group -> group.size },
         { group -> group.last().session.dateIso },
         { group -> group.last().session.completedAtEpochMs }

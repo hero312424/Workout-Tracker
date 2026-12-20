@@ -51,7 +51,6 @@ import com.cyril.workouttracker.data.BlockKind
 import com.cyril.workouttracker.data.CatalogExercise
 import com.cyril.workouttracker.data.DayTemplate
 import com.cyril.workouttracker.data.ExerciseCatalog
-import com.cyril.workouttracker.data.ExerciseProgressionAnalyzer
 import com.cyril.workouttracker.data.WeekParity
 import com.cyril.workouttracker.data.WeekScheduleCalculator
 import com.cyril.workouttracker.data.WorkoutDraftBuilder
@@ -83,7 +82,10 @@ fun TrainScreen(viewModel: AppViewModel) {
   val availableTimeModes = remember(activeTemplate) { WorkoutDraftBuilder.availableTimeModes(activeTemplate) }
   val effectiveTimeMode = if (selectedTimeMode in availableTimeModes) selectedTimeMode else WorkoutTimeMode.FULL
   val drafts = draftsMap[draftKey] ?: viewModel.previewDraftsForCurrentSlot()
-  val catalog = remember(state.sessions, state.templates, state.seedBaselines, drafts) {
+  val draftCatalogSignature = remember(drafts) {
+    drafts.map { d -> Triple(d.exerciseName, d.kind to d.setMode, d.wodConfig?.movements?.map { it.exerciseName }) }
+  }
+  val catalog = remember(state.sessions, state.templates, state.seedBaselines, draftCatalogSignature) {
     ExerciseCatalog.buildCatalog(state, drafts)
   }
   LaunchedEffect(draftKey, state.templates, state.latestByItem, state.settings) { viewModel.ensureDraftsForCurrentSlot() }
@@ -148,7 +150,6 @@ private fun TrainExerciseList(
   onOpenHistory: (String, String, BlockKind) -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val context = LocalContext.current
   var isReordering by remember(draftKey) { mutableStateOf(false) }
   LaunchedEffect(drafts.size) { if (drafts.size <= 1 && isReordering) isReordering = false }
 
@@ -184,41 +185,19 @@ private fun TrainExerciseList(
       }
     } else {
       items(drafts, key = { it.itemId }) { draft ->
-        val templateItem = activeTemplate?.items?.firstOrNull { item ->
-          item.id == draft.itemId ||
-            item.quickOverrideId == draft.itemId ||
-            (item.kbSwapName.isNotBlank() && WorkoutDraftBuilder.sharedKbItemId(item.kbSwapName) == draft.itemId)
-        }
-        val latest = remember(state.sessions, state.seedBaselines, state.latestByItem, draft.itemId, draft.exerciseName, draft.kind) {
-          ExerciseCatalog.resolveLatestEntry(draft.itemId, draft.exerciseName, draft.kind, state)
-        }
-        val historyCount = remember(state.sessions, draft.itemId, draft.exerciseName, draft.kind) {
-          ExerciseProgressionAnalyzer.countForItem(state.sessions, draft.itemId, draft.exerciseName, draft.kind)
-        }
-        SwipeActionRow(
-          onSwipeLeftDelete = { viewModel.removeDraftItem(draftKey, draft.itemId) },
-          onSwipeRightArchive = { viewModel.archiveDraftItemForToday(draftKey, draft.itemId) },
-          rightActionLabel = "Skip Today"
-        ) {
-          AccordionExerciseRow(
-            draft = draft,
-            catalog = catalog,
-            prescription = WorkoutDraftBuilder.prescriptionForDraft(templateItem, draft, effectiveTimeMode),
-            latest = latest,
-            historyCount = historyCount,
-            isExpanded = expandedItemId == draft.itemId,
-            onToggleExpand = { onCloseChooser(); viewModel.toggleExpandedItem(draft.itemId) },
-            onCheckedChange = { checked -> onCloseChooser(); viewModel.onCheckboxChangedForItem(draftKey, draft, checked) },
-            onUpdate = { updated -> viewModel.updateDraftItem(draftKey, draft.itemId) { updated } },
-            onTriggerDense5D = { onCloseChooser(); viewModel.triggerDense5DBar(context, draftKey, draft) },
-            onTriggerFailure3xMax = { onCloseChooser(); viewModel.triggerFailure3xMaxBar(context, draftKey, draft) },
-            restPillLabel = restPillLabel,
-            onTriggerNormalRest = { onCloseChooser(); viewModel.triggerNormalRestBar(context, draft) },
-            onTriggerInterval = { onCloseChooser(); viewModel.launchIntervalTimerFromDraft(context, draftKey, draft) },
-            onTriggerWod = { onCloseChooser(); viewModel.launchWodTimerFromDraft(context, draftKey, draft) },
-            onOpenHistory = { onOpenHistory(draft.itemId, draft.exerciseName, draft.kind) }
-          )
-        }
+        TrainDraftExerciseItem(
+          viewModel = viewModel,
+          state = state,
+          catalog = catalog,
+          activeTemplate = activeTemplate,
+          draftKey = draftKey,
+          draft = draft,
+          effectiveTimeMode = effectiveTimeMode,
+          isExpanded = expandedItemId == draft.itemId,
+          restPillLabel = restPillLabel,
+          onCloseChooser = onCloseChooser,
+          onOpenHistory = onOpenHistory
+        )
       }
     }
     item {
