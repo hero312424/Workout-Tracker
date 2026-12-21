@@ -1,11 +1,13 @@
 package com.cyril.workouttracker.ui.settings
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,7 +30,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +45,12 @@ import com.cyril.workouttracker.data.AppSettings
 import com.cyril.workouttracker.data.SetLogHelper
 import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.ui.hr.HeartRateSettingsCard
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -87,9 +97,29 @@ internal data class SettingsDocumentActions(
   val importBackup: () -> Unit
 )
 
+internal fun stageCsvExportFile(cacheDir: File, csvText: String): File {
+  val exportsDir = File(cacheDir, "exports")
+  if (!exportsDir.isDirectory && !exportsDir.mkdirs()) {
+    throw IOException("Unable to create CSV export directory.")
+  }
+  val targetFile = File(exportsDir, "workout_logs.csv")
+  val tmpFile = File(exportsDir, "workout_logs.csv.tmp")
+  try {
+    tmpFile.writeText(csvText, Charsets.UTF_8)
+    if (!tmpFile.renameTo(targetFile)) {
+      targetFile.writeText(csvText, Charsets.UTF_8)
+    }
+  } finally {
+    if (tmpFile.exists()) tmpFile.delete()
+  }
+  return targetFile
+}
+
 @Composable
 private fun rememberSettingsDocumentActions(viewModel: AppViewModel): SettingsDocumentActions {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var isSharingCsv by remember { mutableStateOf(false) }
   val syncController = viewModel.syncController
   val createVaultLauncher = rememberLauncherForActivityResult(PersistableCreateVaultContract()) { uri ->
     if (uri != null) syncController.onCreatedDriveVaultUri(uri)
@@ -112,15 +142,30 @@ private fun rememberSettingsDocumentActions(viewModel: AppViewModel): SettingsDo
     exportJson = { exportJsonLauncher.launch("workout_tracker_backup.json") },
     exportCsv = { exportCsvLauncher.launch("workout_logs.csv") },
     shareCsv = {
-      val share = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Workout Logs CSV")
-        putExtra(Intent.EXTRA_TEXT, viewModel.buildExportCsv())
-      }
-      runCatching {
-        context.startActivity(Intent.createChooser(share, "Share Workout CSV"))
-      }.onFailure {
-        viewModel.postMessage("Unable to share CSV directly (history may be too large). Use CSV export instead.")
+      if (!isSharingCsv) {
+        isSharingCsv = true
+        scope.launch {
+          try {
+            val file = withContext(Dispatchers.IO) {
+              stageCsvExportFile(context.cacheDir, viewModel.buildExportCsv())
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val share = Intent(Intent.ACTION_SEND).apply {
+              type = "text/csv"
+              putExtra(Intent.EXTRA_SUBJECT, "Workout Tracker Export")
+              putExtra(Intent.EXTRA_STREAM, uri)
+              clipData = ClipData.newRawUri("workout_logs.csv", uri)
+              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(share, "Share Workout CSV"))
+          } catch (err: CancellationException) {
+            throw err
+          } catch (_: Throwable) {
+            viewModel.postMessage("Unable to share CSV file. Use CSV export instead.")
+          } finally {
+            isSharingCsv = false
+          }
+        }
       }
     },
     importBackup = { importBackupLauncher.launch(arrayOf("*/*")) }
