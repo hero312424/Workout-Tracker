@@ -15,10 +15,12 @@ import java.util.Locale
 
 enum class SoundCueType {
   NONE,
-  LOW_BEEP,        // 3, 2, 1 countdown tick
-  TEN_SEC_WARNING, // 10s warning double-beep before prep end, full minute, or phase end
-  HIGH_BEEP,       // GO / Next minute / Work-Rest switch
-  FINISH_BEEP      // Workout complete triple-beep
+  LOW_BEEP,         // 3, 2, 1 countdown tick
+  TEN_SEC_WARNING,  // 10s warning double-beep before prep end, full minute, or phase end
+  HIGH_BEEP,        // GO / Next minute / Work-Rest switch
+  HALFWAY,          // Subtle double-pip at 50% of AMRAP/FOR_TIME stage >= 2 min
+  STAGE_TRANSITION, // Rising triad when advancing between chained COMBINED stages
+  FINISH_BEEP       // Workout complete triple-beep
 }
 
 enum class ActivePhaseKind {
@@ -56,7 +58,8 @@ data class TimerRuntimeSnapshot(
   val isRunning: Boolean = false,
   val isCompleted: Boolean = false,
   val activeMovementLines: List<String> = emptyList(),
-  val nextMovementLines: List<String> = emptyList()
+  val nextMovementLines: List<String> = emptyList(),
+  val stageDurationSec: Int = 0
 )
 
 object TimerEngine {
@@ -210,7 +213,8 @@ object TimerEngine {
       stageType = stage.type,
       totalWorkoutElapsedSec = totalWorkoutElapsedSec,
       manualCounter = manualCounter,
-      isRunning = isRunning
+      isRunning = isRunning,
+      stageDurationSec = if (stage.type == TimerStageType.FOR_TIME && stage.durationSec <= 0) 0 else (stageLenMs / 1000L).toInt()
     )
     return when (stage.type) {
       TimerStageType.EMOM -> evaluateEmomStage(base, stage, inStageMs)
@@ -321,11 +325,21 @@ object TimerEngine {
   fun detectCueBetween(prev: TimerRuntimeSnapshot?, curr: TimerRuntimeSnapshot): SoundCueType {
     if (prev == null) return SoundCueType.NONE
     if (!prev.isCompleted && curr.isCompleted) return SoundCueType.FINISH_BEEP
-    if (prev.phaseKind != curr.phaseKind || prev.stageIndex != curr.stageIndex ||
+    if (prev.stageIndex != curr.stageIndex && prev.phaseKind != ActivePhaseKind.PREP) {
+      return SoundCueType.STAGE_TRANSITION
+    }
+    if (prev.phaseKind != curr.phaseKind ||
       ((curr.stageType == TimerStageType.EMOM || curr.stageType == TimerStageType.INTERVAL) &&
         prev.currentRound != curr.currentRound)
     ) {
       return SoundCueType.HIGH_BEEP
+    }
+    if (curr.phaseKind == ActivePhaseKind.WORK &&
+      (curr.stageType == TimerStageType.AMRAP || curr.stageType == TimerStageType.FOR_TIME) &&
+      curr.stageDurationSec >= 120 &&
+      prev.phaseProgress < 0.5f && curr.phaseProgress >= 0.5f
+    ) {
+      return SoundCueType.HALFWAY
     }
     if (prev.displaySeconds == curr.displaySeconds) return SoundCueType.NONE
 

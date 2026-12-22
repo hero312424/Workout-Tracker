@@ -204,7 +204,7 @@ internal sealed interface RuntimeTimerSession {
       }
       val next = copy(accumulatedMs = nextAcc, lastStartRealtimeMs = nowMs, earlyFinishedSec = nextEarly)
       val updated = next.evaluate(nextAcc, current.isRunning)
-      return TimerStepResult(next, current.copy(snapshot = updated), if (updated.isCompleted) SoundCueType.FINISH_BEEP else SoundCueType.HIGH_BEEP)
+      return TimerStepResult(next, current.copy(snapshot = updated), TimerEngine.detectCueBetween(current.snapshot, updated))
     }
     companion object {
       fun start(preset: TimerPreset, isStandalone: Boolean, origin: LinkedTimerOrigin?, nowMs: Long): TimerStepResult {

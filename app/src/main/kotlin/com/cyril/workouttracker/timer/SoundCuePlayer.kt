@@ -16,7 +16,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -52,12 +54,12 @@ class SoundCuePlayer(context: Context) {
         val pcm = pcmCache.getOrPut(cue) { synthesizeCuePcm(cue, SAMPLE_RATE) }
         if (pcm.isEmpty()) return@launch
 
-        audioManager.requestAudioFocus(focusRequest)
-        try {
+        runWithAudioFocus(
+          request = { audioManager.requestAudioFocus(focusRequest) },
+          abandon = { audioManager.abandonAudioFocusRequest(focusRequest) }
+        ) {
           playPcmBuffer(pcm)
           delay(40L)
-        } finally {
-          audioManager.abandonAudioFocusRequest(focusRequest)
         }
       } catch (ce: CancellationException) {
         throw ce
@@ -65,6 +67,12 @@ class SoundCuePlayer(context: Context) {
         Log.w(TAG, "Failed to play timer cue $cue", err)
       }
     }
+  }
+
+  @Synchronized
+  fun release() {
+    activeJob?.cancel()
+    runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
   }
 
   private suspend fun playPcmBuffer(pcm: ShortArray) {
@@ -103,6 +111,20 @@ class SoundCuePlayer(context: Context) {
     private const val TAIL_SILENCE_MS = 160
     private const val AMPLITUDE = 0.85
 
+    internal suspend fun runWithAudioFocus(
+      request: () -> Unit,
+      abandon: () -> Unit,
+      play: suspend () -> Unit
+    ) {
+      currentCoroutineContext().ensureActive()
+      request()
+      try {
+        play()
+      } finally {
+        runCatching { abandon() }
+      }
+    }
+
     fun synthesizeCuePcm(cue: SoundCueType, sampleRate: Int = SAMPLE_RATE): ShortArray {
       if (cue == SoundCueType.NONE || sampleRate <= 0) return ShortArray(0)
       val parts = when (cue) {
@@ -113,6 +135,18 @@ class SoundCuePlayer(context: Context) {
           TonePart(freqHz = 784.0, durationMs = 95)
         )
         SoundCueType.HIGH_BEEP -> listOf(TonePart(freqHz = 1046.5, durationMs = 250))
+        SoundCueType.HALFWAY -> listOf(
+          TonePart(freqHz = 880.0, durationMs = 70),
+          TonePart(freqHz = 0.0, durationMs = 55),
+          TonePart(freqHz = 880.0, durationMs = 70)
+        )
+        SoundCueType.STAGE_TRANSITION -> listOf(
+          TonePart(freqHz = 523.25, durationMs = 95),
+          TonePart(freqHz = 0.0, durationMs = 35),
+          TonePart(freqHz = 659.25, durationMs = 95),
+          TonePart(freqHz = 0.0, durationMs = 35),
+          TonePart(freqHz = 783.99, durationMs = 170)
+        )
         SoundCueType.FINISH_BEEP -> listOf(
           TonePart(freqHz = 987.7, durationMs = 135),
           TonePart(freqHz = 0.0, durationMs = 65),

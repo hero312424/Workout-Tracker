@@ -49,6 +49,7 @@ import com.cyril.workouttracker.data.formatSecondsToMinutesText
 import com.cyril.workouttracker.data.parseDurationToSeconds
 import com.cyril.workouttracker.data.parseMinutesToSeconds
 import com.cyril.workouttracker.timer.ActiveTimerUiState
+import com.cyril.workouttracker.timer.TimerEngine
 import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
 import com.cyril.workouttracker.ui.hr.HeartRateHeaderPill
 import com.cyril.workouttracker.ui.train.CompactField
@@ -128,6 +129,50 @@ internal data class TimerBuilderState(
       (existingPresetIds.isEmpty() || selectedPresetId in existingPresetIds)
     ) selectedPresetId else "preset_${UUID.randomUUID().toString().take(8)}"
     return TimerPreset(id = id, name = name, prepCountdownSec = prep, stages = stages, updatedAtEpochMs = nowEpochMs)
+  }
+
+  fun applyTabataDefaults(): TimerBuilderState = copy(
+    tab = BuilderTab.INTERVALS,
+    intRounds = "8",
+    intWork = "20",
+    intRest = "10"
+  )
+
+  fun addStage(stage: TimerStageConfig): TimerBuilderState =
+    if (combinedStages.size >= MAX_COMBINED_STAGES) this else copy(combinedStages = combinedStages + stage)
+
+  fun addTabataStage(): TimerBuilderState = addStage(
+    TimerStageConfig(
+      id = UUID.randomUUID().toString().take(5),
+      label = "Tabata",
+      type = TimerStageType.INTERVAL,
+      rounds = 8,
+      workSec = 20,
+      restSec = 10
+    )
+  )
+
+  fun moveStage(index: Int, delta: Int): TimerBuilderState {
+    if (delta == 0 || index !in combinedStages.indices) return this
+    val target = (index + delta).coerceIn(0, combinedStages.lastIndex)
+    if (target == index) return this
+    val next = combinedStages.toMutableList()
+    next.add(target, next.removeAt(index))
+    return copy(combinedStages = next)
+  }
+
+  fun duplicateStage(index: Int): TimerBuilderState {
+    if (index !in combinedStages.indices || combinedStages.size >= MAX_COMBINED_STAGES) return this
+    val copyStage = combinedStages[index].copy(id = UUID.randomUUID().toString().take(5))
+    val next = combinedStages.toMutableList().apply { add(index + 1, copyStage) }
+    return copy(combinedStages = next)
+  }
+
+  fun totalCombinedDurationSec(): Int =
+    combinedStages.sumOf { (TimerEngine.stagePlannedDurationMs(it) / 1000L).toInt() }
+
+  companion object {
+    const val MAX_COMBINED_STAGES = 12
   }
 }
 
@@ -259,17 +304,24 @@ private fun TimerBuilderCard(
           CompactField("Rounds / Mins", builder.emomRounds, KeyboardType.Number, { onChange(builder.copy(emomRounds = it)) }, Modifier.weight(1f))
           CompactField("Every (s or m:ss)", builder.emomSec, KeyboardType.Text, { onChange(builder.copy(emomSec = it)) }, Modifier.weight(1f))
         }
-        BuilderTab.INTERVALS -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          CompactField("Intervals", builder.intRounds, KeyboardType.Number, { onChange(builder.copy(intRounds = it)) }, Modifier.weight(0.8f))
-          CompactField("Work (s/m:ss)", builder.intWork, KeyboardType.Text, { onChange(builder.copy(intWork = it)) }, Modifier.weight(1f))
-          CompactField("Rest (s/m:ss)", builder.intRest, KeyboardType.Text, { onChange(builder.copy(intRest = it)) }, Modifier.weight(1f))
+        BuilderTab.INTERVALS -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          FilterChip(
+            selected = builder.intRounds == "8" && builder.intWork == "20" && builder.intRest == "10",
+            onClick = { onChange(builder.applyTabataDefaults()) },
+            label = { Text("Tabata (20/10 × 8)", fontSize = 12.sp) },
+            shape = CircleShape
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CompactField("Intervals", builder.intRounds, KeyboardType.Number, { onChange(builder.copy(intRounds = it)) }, Modifier.weight(0.8f))
+            CompactField("Work (s/m:ss)", builder.intWork, KeyboardType.Text, { onChange(builder.copy(intWork = it)) }, Modifier.weight(1f))
+            CompactField("Rest (s/m:ss)", builder.intRest, KeyboardType.Text, { onChange(builder.copy(intRest = it)) }, Modifier.weight(1f))
+          }
         }
         BuilderTab.FOR_TIME -> CompactField("Time Cap (minutes, 0 = uncapped)", builder.forTimeCapMin, KeyboardType.Decimal, { onChange(builder.copy(forTimeCapMin = it)) }, Modifier.fillMaxWidth())
         BuilderTab.AMRAP -> CompactField("AMRAP Duration (minutes)", builder.amrapMin, KeyboardType.Decimal, { onChange(builder.copy(amrapMin = it)) }, Modifier.fillMaxWidth())
         BuilderTab.COMBINED -> CombinedStagesSection(
-          selectedPresetId = builder.selectedPresetId,
-          stages = builder.combinedStages,
-          onStagesChange = { onChange(builder.copy(combinedStages = it)) }
+          builder = builder,
+          onChange = onChange
         )
       }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -299,30 +351,43 @@ private fun TimerBuilderCard(
 
 @Composable
 private fun CombinedStagesSection(
-  selectedPresetId: String?,
-  stages: List<TimerStageConfig>,
-  onStagesChange: (List<TimerStageConfig>) -> Unit
+  builder: TimerBuilderState,
+  onChange: (TimerBuilderState) -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
-  Text("Chain EMOM → Intervals → For Time:", style = MaterialTheme.typography.labelMedium, color = cs.primary)
+  val stages = builder.combinedStages
+  val canAdd = stages.size < TimerBuilderState.MAX_COMBINED_STAGES
+  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Text("Chain stages (${stages.size}/${TimerBuilderState.MAX_COMBINED_STAGES})", style = MaterialTheme.typography.labelMedium, color = cs.primary)
+    Text("Total ${formatSecondsShort(builder.totalCombinedDurationSec())}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = cs.onSurfaceVariant)
+  }
   stages.forEachIndexed { idx, st ->
     CombinedStageEditorRow(
-      selectedPresetId = selectedPresetId,
+      selectedPresetId = builder.selectedPresetId,
       index = idx,
       stage = st,
-      onUpdate = { updated -> onStagesChange(stages.toMutableList().also { it[idx] = updated }) },
-      onRemove = { if (stages.size > 1) onStagesChange(stages.filterIndexed { i, _ -> i != idx }) }
+      canMoveUp = idx > 0,
+      canMoveDown = idx < stages.lastIndex,
+      canDuplicate = canAdd,
+      canRemove = stages.size > 1,
+      onUpdate = { updated -> onChange(builder.copy(combinedStages = stages.toMutableList().also { it[idx] = updated })) },
+      onMoveUp = { onChange(builder.moveStage(idx, -1)) },
+      onMoveDown = { onChange(builder.moveStage(idx, 1)) },
+      onDuplicate = { onChange(builder.duplicateStage(idx)) },
+      onRemove = { if (stages.size > 1) onChange(builder.copy(combinedStages = stages.filterIndexed { i, _ -> i != idx })) }
     )
   }
-  val addButtons = listOf(
-    "+ EMOM" to { TimerStageConfig(UUID.randomUUID().toString().take(5), "EMOM", TimerStageType.EMOM, rounds = 5, intervalSec = 60) },
-    "+ Intervals" to { TimerStageConfig(UUID.randomUUID().toString().take(5), "Intervals", TimerStageType.INTERVAL, rounds = 6, workSec = 40, restSec = 20) },
-    "+ For Time" to { TimerStageConfig(UUID.randomUUID().toString().take(5), "For Time", TimerStageType.FOR_TIME, durationSec = 600) },
-    "+ Rest" to { TimerStageConfig(UUID.randomUUID().toString().take(5), "Transition Rest", TimerStageType.TRANSITION_REST, durationSec = 60) }
+  val addActions: List<Pair<String, () -> TimerBuilderState>> = listOf(
+    "+ EMOM" to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "EMOM", TimerStageType.EMOM, rounds = 5, intervalSec = 60)) },
+    "+ Tabata" to { builder.addTabataStage() },
+    "+ Rest" to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "Transition Rest", TimerStageType.TRANSITION_REST, durationSec = 60)) },
+    "+ AMRAP" to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "AMRAP", TimerStageType.AMRAP, durationSec = 480)) },
+    "+ For Time" to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "For Time", TimerStageType.FOR_TIME, durationSec = 600)) },
+    "+ Intervals" to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "Intervals", TimerStageType.INTERVAL, rounds = 6, workSec = 40, restSec = 20)) }
   )
   Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-    addButtons.forEach { (label, factory) ->
-      OutlinedButton(onClick = { onStagesChange(stages + factory()) }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), shape = CircleShape) {
+    addActions.forEach { (label, action) ->
+      OutlinedButton(onClick = { onChange(action()) }, enabled = canAdd, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), shape = CircleShape) {
         Text(label, fontSize = 12.sp)
       }
     }
@@ -367,16 +432,34 @@ private fun CombinedStageEditorRow(
   selectedPresetId: String?,
   index: Int,
   stage: TimerStageConfig,
+  canMoveUp: Boolean,
+  canMoveDown: Boolean,
+  canDuplicate: Boolean,
+  canRemove: Boolean,
   onUpdate: (TimerStageConfig) -> Unit,
+  onMoveUp: () -> Unit,
+  onMoveDown: () -> Unit,
+  onDuplicate: () -> Unit,
   onRemove: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
   Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("${index + 1}. ${stage.type.name}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.primary)
-        TextButton(onClick = onRemove, contentPadding = PaddingValues(0.dp), modifier = Modifier.height(24.dp)) {
-          Text("Remove", fontSize = 11.sp, color = cs.error)
+        Text("${index + 1}. ${stage.label.ifBlank { stage.type.name }}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.primary, modifier = Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+          TextButton(onClick = onMoveUp, enabled = canMoveUp, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(24.dp)) {
+            Text("↑", fontSize = 12.sp)
+          }
+          TextButton(onClick = onMoveDown, enabled = canMoveDown, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(24.dp)) {
+            Text("↓", fontSize = 12.sp)
+          }
+          TextButton(onClick = onDuplicate, enabled = canDuplicate, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(24.dp)) {
+            Text("Copy", fontSize = 11.sp)
+          }
+          TextButton(onClick = onRemove, enabled = canRemove, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(24.dp)) {
+            Text("✕", fontSize = 11.sp, color = if (canRemove) cs.error else cs.onSurfaceVariant)
+          }
         }
       }
       when (stage.type) {

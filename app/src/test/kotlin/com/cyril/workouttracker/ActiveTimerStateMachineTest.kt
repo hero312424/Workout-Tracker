@@ -1,15 +1,24 @@
 package com.cyril.workouttracker
 
 import com.cyril.workouttracker.data.ProgressionSignal
+import com.cyril.workouttracker.data.SessionStateReducer
 import com.cyril.workouttracker.data.TimerPreset
 import com.cyril.workouttracker.data.TimerStageConfig
 import com.cyril.workouttracker.data.TimerStageType
+import com.cyril.workouttracker.hr.HeartRateSessionSummary
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.timer.LinkedTimerOrigin
+import com.cyril.workouttracker.timer.SoundCuePlayer
 import com.cyril.workouttracker.timer.SoundCueType
+import com.cyril.workouttracker.timer.TimerEngine
 import com.cyril.workouttracker.timer.TimerNotificationAction
+import com.cyril.workouttracker.timer.TimerRuntimeSnapshot
 import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
+import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -178,6 +187,189 @@ class ActiveTimerStateMachineTest {
       assertEquals(syncsBefore + 1, syncCount)
     } finally {
       WorkoutTimerCoordinator.resetForTest()
+    }
+  }
+
+  @Test
+  fun `chained WOD notification Next emits STAGE_TRANSITION across stages and FINISH_BEEP on last stage`() =
+    withCoordinatorHarness { _, advanceClock, cues, _ ->
+      val chained = TimerPreset(
+        id = "mix_1",
+        name = "Mix",
+        prepCountdownSec = 10,
+        stages = listOf(
+          TimerStageConfig("s1", "EMOM", TimerStageType.EMOM, rounds = 2, intervalSec = 60),
+          TimerStageConfig("s2", "Tabata", TimerStageType.INTERVAL, rounds = 8, workSec = 20, restSec = 10)
+        )
+      )
+      WorkoutTimerCoordinator.startWodPreset(null, chained)
+      // Skip prep -> enters stage 0 with HIGH_BEEP
+      assertTrue(WorkoutTimerCoordinator.handleNotificationAction(null, TimerNotificationAction.WOD_NEXT_STAGE.intentAction))
+      assertEquals(0, (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod).snapshot.stageIndex)
+      assertEquals(SoundCueType.HIGH_BEEP, cues.last())
+
+      // Advance 5s into stage 0 then skip to stage 1 -> STAGE_TRANSITION
+      advanceClock(5_000L)
+      assertTrue(WorkoutTimerCoordinator.handleNotificationAction(null, TimerNotificationAction.WOD_NEXT_STAGE.intentAction))
+      assertEquals(1, (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod).snapshot.stageIndex)
+      assertEquals(SoundCueType.STAGE_TRANSITION, cues.last())
+
+      // Skip final stage -> FINISH_BEEP + completed
+      advanceClock(5_000L)
+      assertTrue(WorkoutTimerCoordinator.handleNotificationAction(null, TimerNotificationAction.WOD_NEXT_STAGE.intentAction))
+      assertTrue((WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod).isCompleted)
+      assertEquals(SoundCueType.FINISH_BEEP, cues.last())
+    }
+
+  @Test
+  fun `normalizeStandaloneTimerLog prevents blank title from dropping session and HR summary`() {
+    val preset = TimerPreset("ft_1", "For Time", stages = listOf(TimerStageConfig("s1", "For Time", TimerStageType.FOR_TIME, durationSec = 600)))
+    val blankDraft = TimerEngine.buildLogDraftFromRun(preset, TimerRuntimeSnapshot("For Time", totalWorkoutElapsedSec = 255, isCompleted = true))
+      .copy(exerciseName = "   ", isCompleted = false)
+    val (cleanTitle, cleanDraft) = TimerEngine.normalizeStandaloneTimerLog("   ", blankDraft)
+    assertEquals("Timer Session", cleanTitle)
+    assertEquals("Timer Session", cleanDraft.exerciseName)
+    assertTrue(cleanDraft.isCompleted)
+
+    val hr = HeartRateSessionSummary(avgHrBpm = 158, peakHrBpm = 182, hrZoneSec = listOf(10, 40, 80, 95, 30))
+    val (_, saved) = SessionStateReducer.commitSession(
+      seedState(), "sess_timer_blank", "2026-12-05", 50_000L, null, cleanTitle, listOf(cleanDraft), hr
+    )!!
+    assertEquals("Timer Session", saved.title)
+    assertEquals("Timer Session", saved.entries.single().exerciseName)
+    assertEquals(255, saved.entries.single().totalDurationSec)
+    assertEquals(158, saved.avgHrBpm)
+    assertEquals(182, saved.peakHrBpm)
+
+    val (keptTitle, keptDraft) = TimerEngine.normalizeStandaloneTimerLog("Cindy", blankDraft.copy(exerciseName = ""))
+    assertEquals("Cindy", keptTitle)
+    assertEquals("Cindy", keptDraft.exerciseName)
+  }
+
+  @Test
+  fun `buildLogDraftFromRun preserves sub-6-second finish precision while keeping clean 0_1-min multiples`() {
+    val preset = TimerPreset("ft_prec", "For Time", stages = listOf(TimerStageConfig("s1", "For Time", TimerStageType.FOR_TIME, durationSec = 600)))
+    val d255 = TimerEngine.buildLogDraftFromRun(preset, TimerRuntimeSnapshot(preset.name, totalWorkoutElapsedSec = 255, isCompleted = true))
+    assertEquals("4.25", d255.durationMinText)
+    assertEquals(255, d255.toLoggedEntry("2026-12-05").totalDurationSec)
+
+    val d2 = TimerEngine.buildLogDraftFromRun(preset, TimerRuntimeSnapshot(preset.name, totalWorkoutElapsedSec = 2, isCompleted = true))
+    assertEquals("0.03", d2.durationMinText)
+    assertEquals(2, d2.toLoggedEntry("2026-12-05").totalDurationSec)
+
+    val d600 = TimerEngine.buildLogDraftFromRun(preset, TimerRuntimeSnapshot(preset.name, totalWorkoutElapsedSec = 600, isCompleted = true))
+    assertEquals("10.0", d600.durationMinText)
+    assertEquals(600, d600.toLoggedEntry("2026-12-05").totalDurationSec)
+  }
+
+  @Test
+  fun `chained stage transition and halfway cues fire accurately and skip short or uncapped stages`() {
+    val chained = TimerPreset(
+      id = "chain_cues",
+      name = "EMOM -> Tabata",
+      prepCountdownSec = 10,
+      stages = listOf(
+        TimerStageConfig("s1", "EMOM 2m", TimerStageType.EMOM, rounds = 2, intervalSec = 60),
+        TimerStageConfig("s2", "Tabata", TimerStageType.INTERVAL, rounds = 8, workSec = 20, restSec = 10)
+      )
+    )
+    assertEquals(
+      SoundCueType.HIGH_BEEP,
+      TimerEngine.detectCueBetween(
+        TimerEngine.evaluate(chained, 9_900L, true),
+        TimerEngine.evaluate(chained, 10_100L, true)
+      )
+    )
+    assertEquals(
+      SoundCueType.STAGE_TRANSITION,
+      TimerEngine.detectCueBetween(
+        TimerEngine.evaluate(chained, 129_900L, true),
+        TimerEngine.evaluate(chained, 130_100L, true)
+      )
+    )
+
+    val amrap10 = TimerPreset("amrap10", "AMRAP 10", prepCountdownSec = 0, stages = listOf(TimerStageConfig("s1", "AMRAP 10", TimerStageType.AMRAP, durationSec = 600)))
+    val beforeHalf = TimerEngine.evaluate(amrap10, 299_900L, true)
+    val atHalf = TimerEngine.evaluate(amrap10, 300_100L, true)
+    val afterHalf = TimerEngine.evaluate(amrap10, 300_200L, true)
+    assertEquals(SoundCueType.HALFWAY, TimerEngine.detectCueBetween(beforeHalf, atHalf))
+    assertEquals(SoundCueType.NONE, TimerEngine.detectCueBetween(atHalf, afterHalf))
+
+    val forTime4 = TimerPreset("ft4", "For Time 4m", prepCountdownSec = 0, stages = listOf(TimerStageConfig("s1", "FT 4m", TimerStageType.FOR_TIME, durationSec = 240)))
+    assertEquals(
+      SoundCueType.HALFWAY,
+      TimerEngine.detectCueBetween(
+        TimerEngine.evaluate(forTime4, 119_900L, true),
+        TimerEngine.evaluate(forTime4, 120_100L, true)
+      )
+    )
+
+    val shortAmrap = TimerPreset("amrap60", "AMRAP 1m", prepCountdownSec = 0, stages = listOf(TimerStageConfig("s1", "AMRAP 1m", TimerStageType.AMRAP, durationSec = 60)))
+    assertEquals(
+      SoundCueType.NONE,
+      TimerEngine.detectCueBetween(
+        TimerEngine.evaluate(shortAmrap, 29_900L, true),
+        TimerEngine.evaluate(shortAmrap, 30_100L, true)
+      )
+    )
+    val uncappedFt = TimerPreset("ft0", "For Time", prepCountdownSec = 0, stages = listOf(TimerStageConfig("s1", "FT", TimerStageType.FOR_TIME, durationSec = 0)))
+    assertEquals(
+      SoundCueType.HIGH_BEEP,
+      TimerEngine.detectCueBetween(
+        TimerEngine.evaluate(uncappedFt, 1_799_900L, true),
+        TimerEngine.evaluate(uncappedFt, 1_800_100L, true)
+      )
+    )
+  }
+
+  @Test
+  fun `halfway and stage transition PCM buffers synthesize cleanly and audio focus always abandons`() {
+    val leadSamples = (SoundCuePlayer.SAMPLE_RATE * 20) / 1000
+    val tailSamples = (SoundCuePlayer.SAMPLE_RATE * 160) / 1000
+    listOf(SoundCueType.HALFWAY, SoundCueType.STAGE_TRANSITION).forEach { cue ->
+      val pcm = SoundCuePlayer.synthesizeCuePcm(cue)
+      assertTrue(pcm.isNotEmpty())
+      assertTrue((0 until leadSamples).all { pcm[it] == 0.toShort() })
+      assertTrue(((pcm.size - tailSamples) until pcm.size).all { pcm[it] == 0.toShort() })
+      val peak = pcm.maxOf { abs(it.toInt()) }
+      assertTrue("Peak $peak must be audible and unclipped", peak in 20_001 until Short.MAX_VALUE.toInt())
+    }
+
+    var reqCount = 0
+    var abandonCount = 0
+    runBlocking {
+      SoundCuePlayer.runWithAudioFocus(request = { reqCount++ }, abandon = { abandonCount++ }) { }
+      assertEquals(1, reqCount)
+      assertEquals(1, abandonCount)
+
+      val thrown = runCatching {
+        SoundCuePlayer.runWithAudioFocus(request = { reqCount++ }, abandon = { abandonCount++ }) {
+          error("AudioTrack failure")
+        }
+      }
+      assertTrue(thrown.isFailure)
+      assertEquals(2, reqCount)
+      assertEquals(2, abandonCount)
+
+      val cancelled = runCatching {
+        SoundCuePlayer.runWithAudioFocus(request = { reqCount++ }, abandon = { abandonCount++ }) {
+          throw CancellationException("superseded")
+        }
+      }
+      assertTrue(cancelled.exceptionOrNull() is CancellationException)
+      assertEquals(3, reqCount)
+      assertEquals(3, abandonCount)
+
+      // Pre-cancelled coroutine must never acquire or abandon focus
+      val preCancelled = runCatching {
+        runBlocking {
+          cancel()
+          SoundCuePlayer.runWithAudioFocus(request = { reqCount++ }, abandon = { abandonCount++ }) { }
+        }
+      }
+      assertTrue(preCancelled.exceptionOrNull() is CancellationException)
+      assertEquals(3, reqCount)
+      assertEquals(3, abandonCount)
     }
   }
 }

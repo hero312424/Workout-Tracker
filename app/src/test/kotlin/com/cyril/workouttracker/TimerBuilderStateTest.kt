@@ -185,4 +185,55 @@ class TimerBuilderStateTest {
     assertEquals("4.25", loadedAmrap.amrapMin)
     assertEquals(255, loadedAmrap.toPreset(preserveSelectedId = true).stages.single().durationSec)
   }
+
+  @Test
+  fun `tabata shortcut and combined stage reorder duplicate and 12-stage cap behave deterministically`() {
+    val tabataBuilder = TimerBuilderState(tab = BuilderTab.EMOM, presetName = "My Tabata").applyTabataDefaults()
+    assertEquals(BuilderTab.INTERVALS, tabataBuilder.tab)
+    assertEquals("8", tabataBuilder.intRounds)
+    assertEquals("20", tabataBuilder.intWork)
+    assertEquals("10", tabataBuilder.intRest)
+    val tabataPreset = tabataBuilder.toPreset()
+    assertEquals("My Tabata", tabataPreset.name)
+    assertEquals(8, tabataPreset.stages.single().rounds)
+    assertEquals(20, tabataPreset.stages.single().workSec)
+    assertEquals(10, tabataPreset.stages.single().restSec)
+
+    val s1 = TimerStageConfig("s1", "EMOM 5m", TimerStageType.EMOM, rounds = 5, intervalSec = 60)
+    val s2 = TimerStageConfig("s2", "Rest", TimerStageType.TRANSITION_REST, durationSec = 60)
+    val twoStage = TimerBuilderState(tab = BuilderTab.COMBINED, combinedStages = listOf(s1, s2))
+    assertEquals(360, twoStage.totalCombinedDurationSec())
+
+    val withTabata = twoStage.addTabataStage()
+    assertEquals(3, withTabata.combinedStages.size)
+    val added = withTabata.combinedStages.last()
+    assertEquals(TimerStageType.INTERVAL, added.type)
+    assertEquals("Tabata", added.label)
+    assertEquals(8, added.rounds)
+    assertEquals(20, added.workSec)
+    assertEquals(10, added.restSec)
+    assertEquals(360 + 230, withTabata.totalCombinedDurationSec())
+
+    // Reorder & out-of-bounds no-ops
+    val moved = twoStage.moveStage(1, -1)
+    assertEquals(listOf("s2", "s1"), moved.combinedStages.map { it.id })
+    assertEquals(twoStage.combinedStages, twoStage.moveStage(0, -1).combinedStages)
+    assertEquals(twoStage.combinedStages, twoStage.moveStage(1, 1).combinedStages)
+    assertEquals(twoStage.combinedStages, twoStage.moveStage(-1, 1).combinedStages)
+    assertEquals(twoStage.combinedStages, twoStage.moveStage(9, -1).combinedStages)
+
+    // Duplicate preserves config with fresh ID and inserts right after source
+    val duplicated = moved.duplicateStage(0)
+    assertEquals(3, duplicated.combinedStages.size)
+    assertEquals("Rest", duplicated.combinedStages[1].label)
+    assertEquals(60, duplicated.combinedStages[1].durationSec)
+    assertNotEquals(duplicated.combinedStages[0].id, duplicated.combinedStages[1].id)
+    assertEquals(moved.combinedStages, moved.duplicateStage(-1).combinedStages)
+
+    // Cap at 12 stages for both addTabataStage and duplicateStage
+    var capped = twoStage
+    repeat(15) { capped = capped.addTabataStage() }
+    assertEquals(TimerBuilderState.MAX_COMBINED_STAGES, capped.combinedStages.size)
+    assertEquals(TimerBuilderState.MAX_COMBINED_STAGES, capped.duplicateStage(0).combinedStages.size)
+  }
 }
