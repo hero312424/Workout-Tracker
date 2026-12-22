@@ -49,6 +49,7 @@ import com.cyril.workouttracker.data.DraftEntryInput
 import com.cyril.workouttracker.data.ExerciseCatalog
 import com.cyril.workouttracker.data.ExerciseProgressionAnalyzer
 import com.cyril.workouttracker.data.LoggedEntry
+import com.cyril.workouttracker.data.MovementPrAnalyzer
 import com.cyril.workouttracker.data.PersistedAppState
 import com.cyril.workouttracker.data.ProgressionSignal
 import com.cyril.workouttracker.data.SetLogHelper
@@ -86,6 +87,12 @@ internal fun TrainDraftExerciseItem(
   val historyCount = remember(state.sessions, draft.itemId, draft.exerciseName, draft.kind) {
     ExerciseProgressionAnalyzer.countForItem(state.sessions, draft.itemId, draft.exerciseName, draft.kind)
   }
+  val priorPr = remember(state.sessions, draft.itemId, draft.exerciseName, draft.kind) {
+    if (draft.kind == BlockKind.STRENGTH) MovementPrAnalyzer.analyzeStrengthPrs(state.sessions, draft.itemId, draft.exerciseName) else null
+  }
+  val isNewPr = remember(priorPr, draft.isCompleted, draft.setLogs, draft.setsText, draft.repsText, draft.weightText, draft.setMode) {
+    draft.isCompleted && priorPr != null && MovementPrAnalyzer.isNewStrengthPr(draft, priorPr)
+  }
   SwipeActionRow(
     onSwipeLeftDelete = { viewModel.removeDraftItem(draftKey, draft.itemId) },
     onSwipeRightArchive = { viewModel.archiveDraftItemForToday(draftKey, draft.itemId) },
@@ -97,6 +104,7 @@ internal fun TrainDraftExerciseItem(
       prescription = WorkoutDraftBuilder.prescriptionForDraft(templateItem, draft, effectiveTimeMode),
       latest = latest,
       historyCount = historyCount,
+      isNewPr = isNewPr,
       isExpanded = isExpanded,
       onToggleExpand = { onCloseChooser(); viewModel.toggleExpandedItem(draft.itemId) },
       onCheckedChange = { checked -> onCloseChooser(); viewModel.onCheckboxChangedForItem(draftKey, draft, checked) },
@@ -119,6 +127,7 @@ internal fun AccordionExerciseRow(
   prescription: String,
   latest: LoggedEntry?,
   historyCount: Int,
+  isNewPr: Boolean = false,
   isExpanded: Boolean,
   onToggleExpand: () -> Unit,
   onCheckedChange: (Boolean) -> Unit,
@@ -143,56 +152,69 @@ internal fun AccordionExerciseRow(
 
   Surface(color = containerColor, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.fillMaxWidth()) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .clickable(onClick = onToggleExpand)
-          .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Checkbox(checked = draft.isCompleted, onCheckedChange = onCheckedChange, modifier = Modifier.size(36.dp))
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-          text = buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = cs.onSurface, fontSize = 14.sp)) {
-              append(draft.exerciseName.ifBlank { tr("New exercise…", "Neue Übung…") })
-            }
-            if (inlineMetrics.isNotBlank()) {
-              withStyle(SpanStyle(color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Normal)) {
-                append("  •  $inlineMetrics")
-              }
-            }
-          },
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f)
-        )
-        ExerciseQuickActionPill(
-          draft = draft,
-          restPillLabel = restPillLabel,
-          onTriggerDense5D = onTriggerDense5D,
-          onTriggerFailure3xMax = onTriggerFailure3xMax,
-          onTriggerNormalRest = onTriggerNormalRest,
-          onTriggerInterval = onTriggerInterval,
-          onTriggerWod = onTriggerWod
-        )
-        val badgeSig = latest?.progressionSignal ?: ProgressionSignal.NONE
-        if (badgeSig != ProgressionSignal.NONE) {
-          Spacer(modifier = Modifier.width(6.dp))
-          TonalSignalBadge(signal = badgeSig)
-        }
-        Spacer(modifier = Modifier.width(6.dp))
-        Icon(
-          imageVector = if (isExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
-          contentDescription = if (isExpanded) tr("Collapse", "Einklappen") else tr("Expand", "Ausklappen"),
-          tint = cs.onSurfaceVariant,
-          modifier = Modifier.size(16.dp)
-        )
-      }
+      AccordionHeaderRow(
+        draft = draft, inlineMetrics = inlineMetrics, latest = latest, isNewPr = isNewPr, isExpanded = isExpanded,
+        restPillLabel = restPillLabel, onToggleExpand = onToggleExpand, onCheckedChange = onCheckedChange,
+        onTriggerDense5D = onTriggerDense5D, onTriggerFailure3xMax = onTriggerFailure3xMax,
+        onTriggerNormalRest = onTriggerNormalRest, onTriggerInterval = onTriggerInterval, onTriggerWod = onTriggerWod
+      )
       AnimatedVisibility(visible = isExpanded, enter = expandVertically(), exit = shrinkVertically()) {
         AccordionExpandedBody(draft, catalog, prescription, latest, historyCount, onUpdate, onOpenHistory)
       }
     }
+  }
+}
+
+@Composable
+private fun AccordionHeaderRow(
+  draft: DraftEntryInput, inlineMetrics: String, latest: LoggedEntry?, isNewPr: Boolean, isExpanded: Boolean,
+  restPillLabel: String, onToggleExpand: () -> Unit, onCheckedChange: (Boolean) -> Unit,
+  onTriggerDense5D: () -> Unit, onTriggerFailure3xMax: () -> Unit, onTriggerNormalRest: () -> Unit,
+  onTriggerInterval: () -> Unit, onTriggerWod: () -> Unit
+) {
+  val cs = MaterialTheme.colorScheme
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(onClick = onToggleExpand)
+      .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Checkbox(checked = draft.isCompleted, onCheckedChange = onCheckedChange, modifier = Modifier.size(36.dp))
+    Spacer(modifier = Modifier.width(4.dp))
+    Text(
+      text = buildAnnotatedString {
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = cs.onSurface, fontSize = 14.sp)) {
+          append(draft.exerciseName.ifBlank { tr("New exercise…", "Neue Übung…") })
+        }
+        if (inlineMetrics.isNotBlank()) {
+          withStyle(SpanStyle(color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Normal)) {
+            append("  •  $inlineMetrics")
+          }
+        }
+      },
+      maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+    )
+    if (isNewPr) {
+      Spacer(modifier = Modifier.width(6.dp))
+      PrAmberPill(text = tr("NEW PR", "NEUER PR"), compact = true)
+    }
+    ExerciseQuickActionPill(
+      draft = draft, restPillLabel = restPillLabel, onTriggerDense5D = onTriggerDense5D,
+      onTriggerFailure3xMax = onTriggerFailure3xMax, onTriggerNormalRest = onTriggerNormalRest,
+      onTriggerInterval = onTriggerInterval, onTriggerWod = onTriggerWod
+    )
+    val badgeSig = latest?.progressionSignal ?: ProgressionSignal.NONE
+    if (badgeSig != ProgressionSignal.NONE) {
+      Spacer(modifier = Modifier.width(6.dp))
+      TonalSignalBadge(signal = badgeSig)
+    }
+    Spacer(modifier = Modifier.width(6.dp))
+    Icon(
+      imageVector = if (isExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
+      contentDescription = if (isExpanded) tr("Collapse", "Einklappen") else tr("Expand", "Ausklappen"),
+      tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp)
+    )
   }
 }
 
@@ -441,6 +463,19 @@ fun TonalSignalBadge(signal: ProgressionSignal) {
       fontWeight = FontWeight.ExtraBold,
       color = fg,
       modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+    )
+  }
+}
+
+@Composable
+fun PrAmberPill(text: String, compact: Boolean = false) {
+  Surface(shape = CircleShape, color = Color(0xFFF59E0B).copy(alpha = 0.22f)) {
+    Text(
+      text = text,
+      fontSize = if (compact) 10.sp else 11.sp,
+      fontWeight = if (compact) FontWeight.ExtraBold else FontWeight.Bold,
+      color = Color(0xFFFCD34D),
+      modifier = Modifier.padding(horizontal = if (compact) 7.dp else 9.dp, vertical = if (compact) 2.dp else 3.dp)
     )
   }
 }

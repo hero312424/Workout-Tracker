@@ -59,7 +59,7 @@ object ExerciseProgressionAnalyzer {
     val entry: LoggedEntry
   )
 
-  private fun matchesItem(
+  internal fun matchesItem(
     entry: LoggedEntry,
     cleanId: String,
     targetKey: String,

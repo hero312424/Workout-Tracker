@@ -1,6 +1,7 @@
 package com.cyril.workouttracker.ui.history
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -21,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -35,15 +38,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cyril.workouttracker.data.BlockKind
 import com.cyril.workouttracker.data.ExerciseHistoryEntry
 import com.cyril.workouttracker.data.ExerciseProgressionPoint
 import com.cyril.workouttracker.data.ExerciseProgressionSummary
+import com.cyril.workouttracker.data.MovementPrAnalyzer
+import com.cyril.workouttracker.data.MovementPrSummary
 import com.cyril.workouttracker.data.ProgressionMetricKind
 import com.cyril.workouttracker.data.ProgressionSignal
+import com.cyril.workouttracker.data.SetLogHelper
+import com.cyril.workouttracker.data.WodBenchmarkPoint
 import com.cyril.workouttracker.i18n.LocalAppLanguage
 import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
 import com.cyril.workouttracker.i18n.progressionLabel
 import com.cyril.workouttracker.i18n.tr
+import com.cyril.workouttracker.ui.train.PrAmberPill
 import com.cyril.workouttracker.ui.train.TonalSignalBadge
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,26 +96,49 @@ fun ExerciseProgressionSheet(
       if (summary.count == 0) {
         EmptyProgressionCard()
       } else {
-        ExerciseProgressionSparklineCard(summary = summary, showHeaderTitle = false)
-        Text(
-          text = tr("Past Logged Entries", "Bisherige Einträge"),
-          style = MaterialTheme.typography.labelLarge,
-          color = cs.primary,
-          modifier = Modifier.padding(top = 2.dp)
-        )
-        LazyColumn(
-          modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 340.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-          itemsIndexed(
-            items = summary.entriesNewestFirst,
-            key = { idx, item -> "${idx}_${item.sessionId}_${item.entry.itemId}" }
-          ) { _, item ->
-            ProgressionHistoryEntryRow(item = item)
-          }
-        }
+        ExerciseProgressionSheetBody(summary = summary)
       }
       Spacer(modifier = Modifier.height(14.dp))
+    }
+  }
+}
+
+@Composable
+private fun ExerciseProgressionSheetBody(summary: ExerciseProgressionSummary) {
+  val cs = MaterialTheme.colorScheme
+  val strengthPr = remember(summary) {
+    if (summary.kind == BlockKind.STRENGTH) MovementPrAnalyzer.analyzeStrengthPrs(summary.entriesNewestFirst) else null
+  }
+  val wodBenchmarks = remember(summary) {
+    if (summary.kind == BlockKind.WOD) MovementPrAnalyzer.analyzeWodBenchmarks(summary.entriesNewestFirst) else emptyList()
+  }
+  val wodPbIndices = remember(wodBenchmarks) {
+    wodBenchmarks.filter { it.isPersonalBest && it.entryIndex >= 0 }.mapTo(HashSet()) { it.entryIndex }
+  }
+  LazyColumn(
+    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 540.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp)
+  ) {
+    item(key = "sparkline") { ExerciseProgressionSparklineCard(summary = summary, showHeaderTitle = false) }
+    if (strengthPr != null && (strengthPr.bestE1rmKg != null || strengthPr.repMaxPrs.isNotEmpty() || strengthPr.bestBodyweightReps != null)) {
+      item(key = "strength_pr_table") { MovementPrTableCard(pr = strengthPr) }
+    }
+    if (wodBenchmarks.isNotEmpty()) {
+      item(key = "wod_benchmark_banner") { WodBenchmarkBannerCard(benchmarks = wodBenchmarks) }
+    }
+    item(key = "entries_header") {
+      Text(
+        text = tr("Past Logged Entries", "Bisherige Einträge"),
+        style = MaterialTheme.typography.labelLarge,
+        color = cs.primary,
+        modifier = Modifier.padding(top = 2.dp)
+      )
+    }
+    itemsIndexed(
+      items = summary.entriesNewestFirst,
+      key = { idx, item -> "${idx}_${item.sessionId}_${item.entry.itemId}" }
+    ) { idx, item ->
+      ProgressionHistoryEntryRow(item = item, isPersonalBest = idx in wodPbIndices)
     }
   }
 }
@@ -321,7 +353,7 @@ private fun SparklineDateFooter(points: List<ExerciseProgressionPoint>) {
 }
 
 @Composable
-private fun ProgressionHistoryEntryRow(item: ExerciseHistoryEntry) {
+private fun ProgressionHistoryEntryRow(item: ExerciseHistoryEntry, isPersonalBest: Boolean = false) {
   val cs = MaterialTheme.colorScheme
   Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -338,11 +370,123 @@ private fun ProgressionHistoryEntryRow(item: ExerciseHistoryEntry) {
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f)
         )
-        if (item.signal != ProgressionSignal.NONE) TonalSignalBadge(signal = item.signal)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+          if (isPersonalBest) PrAmberPill("PB")
+          if (item.signal != ProgressionSignal.NONE) TonalSignalBadge(signal = item.signal)
+        }
       }
       Text(item.summaryText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
       if (item.note.isNotBlank()) {
         Text("\"${item.note}\"", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+      }
+    }
+  }
+}
+
+@Composable
+private fun MovementPrTableCard(pr: MovementPrSummary) {
+  val cs = MaterialTheme.colorScheme
+  Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      if (pr.bestE1rmKg != null || pr.repMaxPrs.isNotEmpty()) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(tr("Personal Records", "Bestleistungen"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            if (pr.bestE1rmKg != null && pr.bestE1rmWeightKg != null && pr.bestE1rmReps != null) {
+              Text(
+                text = "${tr("Best e1RM from", "Bestes e1RM aus")} ${SetLogHelper.formatKg(pr.bestE1rmWeightKg)} kg × ${pr.bestE1rmReps}",
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant
+              )
+            }
+          }
+          pr.bestE1rmKg?.let { e1rm ->
+            PrAmberPill("e1RM ${SetLogHelper.formatKg(MovementPrAnalyzer.roundToHalfKg(e1rm))} kg")
+          }
+        }
+        val byBucket = pr.repMaxPrs.associateBy { it.targetReps }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          MovementPrAnalyzer.REP_MAX_BUCKETS.forEach { bucket ->
+            val hit = byBucket[bucket]
+            Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
+              Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text("${bucket}+ RM", fontSize = 10.sp, color = cs.onSurfaceVariant)
+                Text(
+                  text = hit?.let { "${SetLogHelper.formatKg(it.weightKg)} kg" } ?: "—",
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = cs.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                if (hit != null) Text(hit.dateIso.takeLast(5), fontSize = 9.sp, color = cs.onSurfaceVariant)
+              }
+            }
+          }
+        }
+        if (pr.percentageLoads.isNotEmpty()) {
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            pr.percentageLoads.forEach { pct ->
+              Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(10.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                  Text("${pct.percent}%", fontSize = 10.sp, color = cs.onSurfaceVariant)
+                  Text("${SetLogHelper.formatKg(pct.loadKg)} kg", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                }
+              }
+            }
+          }
+        }
+      } else if (pr.bestBodyweightReps != null) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(tr("Personal Record", "Bestleistung"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            pr.bestBodyweightDateIso?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+          }
+          PrAmberPill("${tr("Best Set", "Bester Satz")}: ${pr.bestBodyweightReps} ${tr("reps", "Wdh.")}")
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun WodBenchmarkBannerCard(benchmarks: List<WodBenchmarkPoint>) {
+  val cs = MaterialTheme.colorScheme
+  val lang = LocalAppLanguage.current
+  val pb = benchmarks.lastOrNull { it.isPersonalBest }
+  Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "${tr("Benchmark WOD", "Benchmark-WOD")} • ${benchmarks.first().format.chipLabel(lang)}",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+          )
+          if (pb != null) {
+            Text("${tr("Best on", "Bestwert am")} ${pb.dateIso}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+          }
+        }
+        if (pb != null) PrAmberPill("PB ${pb.scoreLabel}")
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        benchmarks.forEach { pt ->
+          Surface(
+            color = if (pt.isPersonalBest) Color(0xFFF59E0B).copy(alpha = 0.22f) else cs.surfaceContainerLow,
+            shape = RoundedCornerShape(10.dp)
+          ) {
+            Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(pt.dateIso.takeLast(5), fontSize = 10.sp, color = if (pt.isPersonalBest) Color(0xFFFCD34D) else cs.onSurfaceVariant)
+              Text(pt.scoreLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (pt.isPersonalBest) Color(0xFFFCD34D) else cs.onSurface)
+            }
+          }
+        }
       }
     }
   }
