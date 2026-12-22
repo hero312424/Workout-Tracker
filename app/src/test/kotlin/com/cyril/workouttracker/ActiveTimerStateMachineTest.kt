@@ -1,13 +1,17 @@
 package com.cyril.workouttracker
 
+import com.cyril.workouttracker.data.BlockKind
+import com.cyril.workouttracker.data.DraftEntryInput
 import com.cyril.workouttracker.data.ProgressionSignal
 import com.cyril.workouttracker.data.SessionStateReducer
 import com.cyril.workouttracker.data.TimerPreset
 import com.cyril.workouttracker.data.TimerStageConfig
 import com.cyril.workouttracker.data.TimerStageType
 import com.cyril.workouttracker.hr.HeartRateSessionSummary
+import com.cyril.workouttracker.timer.ActivePhaseKind
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.timer.LinkedTimerOrigin
+import com.cyril.workouttracker.timer.LiveTimerAdjuster
 import com.cyril.workouttracker.timer.SoundCuePlayer
 import com.cyril.workouttracker.timer.SoundCueType
 import com.cyril.workouttracker.timer.TimerEngine
@@ -370,6 +374,171 @@ class ActiveTimerStateMachineTest {
       assertTrue(preCancelled.exceptionOrNull() is CancellationException)
       assertEquals(3, reqCount)
       assertEquals(3, abandonCount)
+    }
+  }
+
+  @Test
+  fun `live in-place Dense 5D and Failure 3xMax cadence and round adjustment preserves phase and clamps edges`() {
+    var nowMs = 1_000L
+    val cues = mutableListOf<SoundCueType>()
+    WorkoutTimerCoordinator.resetForTest(
+      clock = { nowMs },
+      cueSink = { _, cue -> cues += cue },
+      serviceSync = { },
+      jobFactory = { Job() }
+    )
+    try {
+      WorkoutTimerCoordinator.startDense5D(null, "RDL", totalMinutes = 5, prepCountdownSec = 0, intervalSec = 60)
+      nowMs += 80_000L
+      WorkoutTimerCoordinator.stepTick()
+      val before = (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Dense).snapshot
+      assertEquals(2, before.currentMinuteNumber)
+      assertEquals(40, before.secondsRemainingInMinute)
+
+      val adjusted = WorkoutTimerCoordinator.adjustDenseLive(null, deltaRounds = 1, deltaIntervalSec = 15)!!
+      assertEquals(2, adjusted.snapshot.currentMinuteNumber)
+      assertEquals(6, adjusted.snapshot.totalMinutes)
+      assertEquals(75, adjusted.snapshot.intervalSec)
+      assertEquals(55, adjusted.snapshot.secondsRemainingInMinute)
+
+      cues.clear()
+      nowMs += 44_000L
+      WorkoutTimerCoordinator.stepTick()
+      nowMs += 1_000L
+      WorkoutTimerCoordinator.stepTick()
+      assertTrue("Expected TEN_SEC_WARNING at 65s into 75s round, got $cues", SoundCueType.TEN_SEC_WARNING in cues)
+
+      cues.clear()
+      val completed = WorkoutTimerCoordinator.updateDenseConfig(null, totalMinutes = 1, intervalSec = 75)!!
+      assertTrue(completed.isCompleted)
+      assertEquals(listOf(SoundCueType.FINISH_BEEP), cues)
+
+      cues.clear()
+      WorkoutTimerCoordinator.startFailure3xMax(null, "KB Swings", totalSets = 3, restDurationSec = 60, prepCountdownSec = 0)
+      WorkoutTimerCoordinator.advanceFailurePhase(null)
+      nowMs += 20_000L
+      WorkoutTimerCoordinator.stepTick()
+      val beforeFail = (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Failure).snapshot
+      assertTrue(beforeFail.isRestPhase)
+      assertEquals(40, beforeFail.displaySeconds)
+
+      val adjFail = WorkoutTimerCoordinator.adjustFailureLive(null, deltaSets = 1, deltaRestSec = -15)!!
+      assertEquals(4, adjFail.snapshot.totalSets)
+      assertEquals(45, adjFail.snapshot.restDurationSec)
+      assertEquals(25, adjFail.snapshot.displaySeconds)
+
+      val clampedFail = WorkoutTimerCoordinator.updateFailureConfig(null, totalSets = 99, restDurationSec = -50)!!
+      assertEquals(12, clampedFail.snapshot.totalSets)
+      assertEquals(15, clampedFail.snapshot.restDurationSec)
+    } finally {
+      WorkoutTimerCoordinator.resetForTest()
+    }
+  }
+
+  @Test
+  fun `live in-place EMOM and INTERVAL mutation preserves round and syncs bidirectionally with draft`() {
+    var nowMs = 5_000L
+    WorkoutTimerCoordinator.resetForTest(
+      clock = { nowMs },
+      cueSink = { _, _ -> },
+      serviceSync = { },
+      jobFactory = { Job() }
+    )
+    try {
+      val emomPreset = TimerPreset(
+        id = "linked_emom", name = "EMOM", prepCountdownSec = 0,
+        stages = listOf(TimerStageConfig("s1", "EMOM 10 × 1:00", TimerStageType.EMOM, rounds = 10, intervalSec = 60))
+      )
+      val emomOrigin = LinkedTimerOrigin("2026-11-16|A_1|FULL", "wod_1", "EMOM")
+      WorkoutTimerCoordinator.startWodPreset(null, emomPreset, isStandalone = false, origin = emomOrigin)
+      nowMs += 135_000L
+      WorkoutTimerCoordinator.stepTick()
+      val beforeEmom = (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod).snapshot
+      assertEquals(3, beforeEmom.currentRound)
+      assertEquals(45, beforeEmom.displaySeconds)
+
+      val updatedEmom = WorkoutTimerCoordinator.updateWodActiveStage(null) {
+        LiveTimerAdjuster.refreshStageLabel(it.copy(rounds = 12, intervalSec = 75))
+      }!!
+      assertEquals(3, updatedEmom.snapshot.currentRound)
+      assertEquals(12, updatedEmom.snapshot.totalRounds)
+      assertEquals(60, updatedEmom.snapshot.displaySeconds)
+      assertEquals(12, updatedEmom.preset.stages[0].rounds)
+      assertEquals(75, updatedEmom.preset.stages[0].intervalSec)
+
+      val intervalDraft = DraftEntryInput(
+        itemId = "a2_int", exerciseName = "Airbike", kind = BlockKind.INTERVAL,
+        intervalsText = "8", workSecText = "30", restSecText = "90"
+      )
+      val intPreset = TimerEngine.buildPresetFromIntervalDraft(intervalDraft, prepCountdownSec = 0)
+      val intOrigin = LinkedTimerOrigin("2026-11-17|A_2|FULL", "a2_int", "Airbike")
+      WorkoutTimerCoordinator.startWodPreset(null, intPreset, isStandalone = false, origin = intOrigin)
+      nowMs += 180_000L
+      WorkoutTimerCoordinator.stepTick()
+      val beforeInt = (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod).snapshot
+      assertEquals(ActivePhaseKind.REST, beforeInt.phaseKind)
+      assertEquals(2, beforeInt.currentRound)
+      assertEquals(60, beforeInt.displaySeconds)
+
+      val updatedInt = WorkoutTimerCoordinator.updateWodActiveStage(null) { stage ->
+        val nextWork = LiveTimerAdjuster.stepDurationSec(stage.workSec, true, LiveTimerAdjuster.INTERVAL_MIN_WORK_SEC)
+        val nextRest = LiveTimerAdjuster.stepDurationSec(stage.restSec, false, LiveTimerAdjuster.INTERVAL_MIN_REST_SEC)
+        LiveTimerAdjuster.refreshStageLabel(stage.copy(workSec = nextWork, restSec = nextRest))
+      }!!
+      assertEquals(ActivePhaseKind.REST, updatedInt.snapshot.phaseKind)
+      assertEquals(2, updatedInt.snapshot.currentRound)
+      assertEquals(45, updatedInt.snapshot.displaySeconds)
+
+      nowMs += 45_000L
+      WorkoutTimerCoordinator.stepTick()
+      val round3Work = (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod).snapshot
+      assertEquals(ActivePhaseKind.WORK, round3Work.phaseKind)
+      assertEquals(3, round3Work.currentRound)
+      assertEquals(35, round3Work.displaySeconds)
+
+      val syncedDraft = LiveTimerAdjuster.applyActiveTimerToDraft(intervalDraft, updatedInt)
+      assertEquals("35", syncedDraft.workSecText)
+      assertEquals("75", syncedDraft.restSecText)
+
+      assertEquals(60, LiveTimerAdjuster.stepDurationSec(45, true, 5))
+      assertEquals(45, LiveTimerAdjuster.stepDurationSec(60, false, 5))
+      assertEquals(5, LiveTimerAdjuster.stepDurationSec(5, false, 5))
+      assertEquals(0, LiveTimerAdjuster.stepDurationSec(0, false, 0))
+    } finally {
+      WorkoutTimerCoordinator.resetForTest()
+    }
+  }
+
+  @Test
+  fun `non-timing draft edit preserves notification-adjusted NormalRest while timing edit updates it`() {
+    var nowMs = 1_000L
+    WorkoutTimerCoordinator.resetForTest(
+      clock = { nowMs },
+      cueSink = { _, _ -> },
+      serviceSync = { },
+      jobFactory = { Job() }
+    )
+    try {
+      val draftKey = "2026-11-16|A_1|FULL"
+      val initialDraft = DraftEntryInput(
+        itemId = "a1_bench", exerciseName = "Bench Press", kind = BlockKind.STRENGTH,
+        setsText = "3", repsText = "8", weightText = "80", restSecText = "60"
+      )
+      WorkoutTimerCoordinator.startNormalRestBar(null, "Bench Press", durationSec = 60, origin = LinkedTimerOrigin(draftKey, "a1_bench", "Bench Press"))
+      WorkoutTimerCoordinator.adjustNormalRestBy(15)
+      assertEquals(75, (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.NormalRest).targetDurationSec)
+
+      // Editing weight only must NOT revert the notification-adjusted 75s rest target back to 60s
+      val weightEdited = initialDraft.copy(weightText = "82.5")
+      LiveTimerAdjuster.syncDraftToActiveTimer(null, draftKey, weightEdited, globalNormalRestSec = 120, previous = initialDraft)
+      assertEquals(75, (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.NormalRest).targetDurationSec)
+
+      // Explicitly editing restSecText DOES update the active linked timer
+      val restEdited = weightEdited.copy(restSecText = "90")
+      LiveTimerAdjuster.syncDraftToActiveTimer(null, draftKey, restEdited, globalNormalRestSec = 120, previous = weightEdited)
+      assertEquals(90, (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.NormalRest).targetDurationSec)
+    } finally {
+      WorkoutTimerCoordinator.resetForTest()
     }
   }
 }

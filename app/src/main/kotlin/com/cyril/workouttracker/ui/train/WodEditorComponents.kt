@@ -39,11 +39,13 @@ import com.cyril.workouttracker.data.EmomMode
 import com.cyril.workouttracker.data.WodConfig
 import com.cyril.workouttracker.data.WodFormat
 import com.cyril.workouttracker.data.WodMovement
+import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.data.formatSecondsToMinutesText
 import com.cyril.workouttracker.data.parseDurationToSeconds
 import com.cyril.workouttracker.data.parseMinutesToSeconds
 import com.cyril.workouttracker.i18n.LocalAppLanguage
 import com.cyril.workouttracker.i18n.tr
+import com.cyril.workouttracker.timer.LiveTimerAdjuster
 import java.util.UUID
 
 @Composable
@@ -217,49 +219,110 @@ private fun WodFormatTimingFields(wodConfig: WodConfig, onChange: (WodConfig) ->
     }
   }
 
-  val lang = LocalAppLanguage.current
   when (wodConfig.format) {
-    WodFormat.EMOM -> {
-      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        EmomMode.entries.forEach { mode ->
-          FilterChip(
-            selected = wodConfig.emomMode == mode,
-            onClick = { onChange(wodConfig.copy(emomMode = mode)) },
-            label = { Text(mode.chipLabel(lang), fontSize = 11.sp) },
-            shape = CircleShape
-          )
-        }
-      }
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompactField(tr("Rounds", "Runden"), roundsText, KeyboardType.Number, { v ->
-          roundsText = v
-          v.toIntOrNull()?.coerceAtLeast(1)?.let { onChange(wodConfig.copy(rounds = it)) }
-        }, Modifier.weight(1f))
-        CompactField(tr("Every (s / m:ss)", "Alle (s / m:ss)"), intervalText, KeyboardType.Text, { v ->
-          intervalText = v
-          parseDurationToSeconds(v)?.coerceAtLeast(5)?.let { onChange(wodConfig.copy(intervalSec = it)) }
-        }, Modifier.weight(1f))
-      }
+    WodFormat.EMOM -> WodEmomTimingFields(wodConfig, roundsText, intervalText, { roundsText = it }, { intervalText = it }, onChange)
+    WodFormat.FOR_TIME -> WodForTimeTimingFields(wodConfig, roundsText, capMinText, { roundsText = it }, { capMinText = it }, onChange)
+    WodFormat.ROUNDS -> {
+      CompactStepperRow(
+        label = tr("Target Rounds", "Ziel-Runden"), valueText = "${wodConfig.rounds}",
+        canDecrease = wodConfig.rounds > 1, canIncrease = wodConfig.rounds < 99,
+        onDecrease = { onChange(wodConfig.copy(rounds = (wodConfig.rounds - 1).coerceAtLeast(1))) },
+        onIncrease = { onChange(wodConfig.copy(rounds = (wodConfig.rounds + 1).coerceAtMost(99))) },
+        modifier = Modifier.fillMaxWidth()
+      )
+      CompactField(tr("Target Rounds", "Ziel-Runden"), roundsText, KeyboardType.Number, { v ->
+        roundsText = v; v.toIntOrNull()?.coerceAtLeast(1)?.let { onChange(wodConfig.copy(rounds = it)) }
+      }, Modifier.fillMaxWidth())
     }
-    WodFormat.FOR_TIME -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      CompactField(tr("Rounds", "Runden"), roundsText, KeyboardType.Number, { v ->
-        roundsText = v
-        v.toIntOrNull()?.coerceAtLeast(1)?.let { onChange(wodConfig.copy(rounds = it)) }
-      }, Modifier.weight(1f))
-      CompactField(tr("Cap (min, 0=none)", "Limit (Min., 0=ohne)"), capMinText, KeyboardType.Decimal, { v ->
-        capMinText = v
-        val sec = parseMinutesToSeconds(v) ?: 0
-        onChange(wodConfig.copy(timeCapSec = sec.coerceAtLeast(0)))
-      }, Modifier.weight(1f))
+    WodFormat.AMRAP -> {
+      CompactStepperRow(
+        label = tr("Duration", "Dauer"), valueText = formatSecondsShort(wodConfig.durationSec),
+        canDecrease = wodConfig.durationSec > 30, canIncrease = wodConfig.durationSec < 7200,
+        onDecrease = { onChange(wodConfig.copy(durationSec = (wodConfig.durationSec - 60).coerceAtLeast(30))) },
+        onIncrease = { onChange(wodConfig.copy(durationSec = (wodConfig.durationSec + 60).coerceAtMost(7200))) },
+        modifier = Modifier.fillMaxWidth()
+      )
+      CompactField(tr("Duration (mins)", "Dauer (Min.)"), durMinText, KeyboardType.Decimal, { v ->
+        durMinText = v; parseMinutesToSeconds(v)?.coerceAtLeast(30)?.let { onChange(wodConfig.copy(durationSec = it)) }
+      }, Modifier.fillMaxWidth())
     }
-    WodFormat.ROUNDS -> CompactField(tr("Target Rounds", "Ziel-Runden"), roundsText, KeyboardType.Number, { v ->
-      roundsText = v
-      v.toIntOrNull()?.coerceAtLeast(1)?.let { onChange(wodConfig.copy(rounds = it)) }
-    }, Modifier.fillMaxWidth())
-    WodFormat.AMRAP -> CompactField(tr("Duration (mins)", "Dauer (Min.)"), durMinText, KeyboardType.Decimal, { v ->
-      durMinText = v
-      parseMinutesToSeconds(v)?.coerceAtLeast(30)?.let { onChange(wodConfig.copy(durationSec = it)) }
-    }, Modifier.fillMaxWidth())
+  }
+}
+
+@Composable
+private fun WodEmomTimingFields(
+  wodConfig: WodConfig,
+  roundsText: String,
+  intervalText: String,
+  onRoundsText: (String) -> Unit,
+  onIntervalText: (String) -> Unit,
+  onChange: (WodConfig) -> Unit
+) {
+  val lang = LocalAppLanguage.current
+  Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    EmomMode.entries.forEach { mode ->
+      FilterChip(selected = wodConfig.emomMode == mode, onClick = { onChange(wodConfig.copy(emomMode = mode)) }, label = { Text(mode.chipLabel(lang), fontSize = 11.sp) }, shape = CircleShape)
+    }
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    CompactStepperRow(
+      label = tr("Rounds", "Runden"), valueText = "${wodConfig.rounds}",
+      canDecrease = wodConfig.rounds > 1, canIncrease = wodConfig.rounds < 99,
+      onDecrease = { onChange(wodConfig.copy(rounds = (wodConfig.rounds - 1).coerceAtLeast(1))) },
+      onIncrease = { onChange(wodConfig.copy(rounds = (wodConfig.rounds + 1).coerceAtMost(99))) },
+      modifier = Modifier.weight(1f)
+    )
+    CompactStepperRow(
+      label = tr("Every", "Alle"), valueText = formatSecondsShort(wodConfig.intervalSec),
+      canDecrease = wodConfig.intervalSec > LiveTimerAdjuster.EMOM_MIN_STEP_SEC,
+      canIncrease = wodConfig.intervalSec < LiveTimerAdjuster.EMOM_MAX_STEP_SEC,
+      onDecrease = { onChange(wodConfig.copy(intervalSec = LiveTimerAdjuster.stepFixedSec(wodConfig.intervalSec, -15, LiveTimerAdjuster.EMOM_MIN_STEP_SEC, LiveTimerAdjuster.EMOM_MAX_STEP_SEC))) },
+      onIncrease = { onChange(wodConfig.copy(intervalSec = LiveTimerAdjuster.stepFixedSec(wodConfig.intervalSec, 15, LiveTimerAdjuster.EMOM_MIN_STEP_SEC, LiveTimerAdjuster.EMOM_MAX_STEP_SEC))) },
+      modifier = Modifier.weight(1f)
+    )
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    CompactField(tr("Rounds", "Runden"), roundsText, KeyboardType.Number, { v ->
+      onRoundsText(v); v.toIntOrNull()?.coerceAtLeast(1)?.let { onChange(wodConfig.copy(rounds = it)) }
+    }, Modifier.weight(1f))
+    CompactField(tr("Every (s / m:ss)", "Alle (s / m:ss)"), intervalText, KeyboardType.Text, { v ->
+      onIntervalText(v); parseDurationToSeconds(v)?.coerceAtLeast(5)?.let { onChange(wodConfig.copy(intervalSec = it)) }
+    }, Modifier.weight(1f))
+  }
+}
+
+@Composable
+private fun WodForTimeTimingFields(
+  wodConfig: WodConfig,
+  roundsText: String,
+  capMinText: String,
+  onRoundsText: (String) -> Unit,
+  onCapMinText: (String) -> Unit,
+  onChange: (WodConfig) -> Unit
+) {
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    CompactStepperRow(
+      label = tr("Rounds", "Runden"), valueText = "${wodConfig.rounds}",
+      canDecrease = wodConfig.rounds > 1, canIncrease = wodConfig.rounds < 99,
+      onDecrease = { onChange(wodConfig.copy(rounds = (wodConfig.rounds - 1).coerceAtLeast(1))) },
+      onIncrease = { onChange(wodConfig.copy(rounds = (wodConfig.rounds + 1).coerceAtMost(99))) },
+      modifier = Modifier.weight(1f)
+    )
+    CompactStepperRow(
+      label = tr("Cap", "Limit"), valueText = if (wodConfig.timeCapSec > 0) formatSecondsShort(wodConfig.timeCapSec) else tr("None", "Ohne"),
+      canDecrease = wodConfig.timeCapSec > 0, canIncrease = wodConfig.timeCapSec < 7200,
+      onDecrease = { onChange(wodConfig.copy(timeCapSec = (wodConfig.timeCapSec - 60).coerceAtLeast(0))) },
+      onIncrease = { onChange(wodConfig.copy(timeCapSec = (wodConfig.timeCapSec + 60).coerceAtMost(7200))) },
+      modifier = Modifier.weight(1f)
+    )
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    CompactField(tr("Rounds", "Runden"), roundsText, KeyboardType.Number, { v ->
+      onRoundsText(v); v.toIntOrNull()?.coerceAtLeast(1)?.let { onChange(wodConfig.copy(rounds = it)) }
+    }, Modifier.weight(1f))
+    CompactField(tr("Cap (min, 0=none)", "Limit (Min., 0=ohne)"), capMinText, KeyboardType.Decimal, { v ->
+      onCapMinText(v); onChange(wodConfig.copy(timeCapSec = (parseMinutesToSeconds(v) ?: 0).coerceAtLeast(0)))
+    }, Modifier.weight(1f))
   }
 }
 

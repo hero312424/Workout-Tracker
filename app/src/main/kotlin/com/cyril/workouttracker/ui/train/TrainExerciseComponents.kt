@@ -42,6 +42,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cyril.workouttracker.AppViewModel
+import com.cyril.workouttracker.data.AppSettings
 import com.cyril.workouttracker.data.BlockKind
 import com.cyril.workouttracker.data.CatalogExercise
 import com.cyril.workouttracker.data.DayTemplate
@@ -58,7 +59,9 @@ import com.cyril.workouttracker.data.WorkoutDraftBuilder
 import com.cyril.workouttracker.data.WorkoutTimeMode
 import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.data.parseMinutesToSeconds
+import com.cyril.workouttracker.i18n.LocalAppLanguage
 import com.cyril.workouttracker.i18n.tr
+import com.cyril.workouttracker.timer.LiveTimerAdjuster
 import com.cyril.workouttracker.ui.theme.AppIcons
 
 @Composable
@@ -70,8 +73,8 @@ internal fun TrainDraftExerciseItem(
   draftKey: String,
   draft: DraftEntryInput,
   effectiveTimeMode: WorkoutTimeMode,
+  isCustom: Boolean,
   isExpanded: Boolean,
-  restPillLabel: String,
   onCloseChooser: () -> Unit,
   onOpenHistory: (String, String, BlockKind) -> Unit
 ) {
@@ -93,6 +96,9 @@ internal fun TrainDraftExerciseItem(
   val isNewPr = remember(priorPr, draft.isCompleted, draft.setLogs, draft.setsText, draft.repsText, draft.weightText, draft.setMode) {
     draft.isCompleted && priorPr != null && MovementPrAnalyzer.isNewStrengthPr(draft, priorPr)
   }
+  val globalNormalRestSec = state.settings.normalRestSec
+  val showTemplateDiff = !isCustom && activeTemplate != null &&
+    LiveTimerAdjuster.hasTimingDiffFromTemplate(draft, templateItem, globalNormalRestSec)
   SwipeActionRow(
     onSwipeLeftDelete = { viewModel.removeDraftItem(draftKey, draft.itemId) },
     onSwipeRightArchive = { viewModel.archiveDraftItemForToday(draftKey, draft.itemId) },
@@ -106,13 +112,16 @@ internal fun TrainDraftExerciseItem(
       historyCount = historyCount,
       isNewPr = isNewPr,
       isExpanded = isExpanded,
+      globalNormalRestSec = globalNormalRestSec,
+      showTemplateDiff = showTemplateDiff,
       onToggleExpand = { onCloseChooser(); viewModel.toggleExpandedItem(draft.itemId) },
       onCheckedChange = { checked -> onCloseChooser(); viewModel.onCheckboxChangedForItem(draftKey, draft, checked) },
       onUpdate = { updated -> viewModel.updateDraftItem(draftKey, draft.itemId) { updated } },
+      onSaveDefault = { activeTemplate?.let { viewModel.saveDraftTimingAsTemplateDefault(it.slotId, draft) } },
+      onResetDefault = { templateItem?.let { tmpl -> viewModel.updateDraftItem(draftKey, draft.itemId) { LiveTimerAdjuster.resetDraftTimingToTemplate(it, tmpl) } } },
       onTriggerDense5D = { onCloseChooser(); viewModel.triggerDense5DBar(context, draftKey, draft) },
       onTriggerFailure3xMax = { onCloseChooser(); viewModel.triggerFailure3xMaxBar(context, draftKey, draft) },
-      restPillLabel = restPillLabel,
-      onTriggerNormalRest = { onCloseChooser(); viewModel.triggerNormalRestBar(context, draft) },
+      onTriggerNormalRest = { onCloseChooser(); viewModel.triggerNormalRestBar(context, draftKey, draft) },
       onTriggerInterval = { onCloseChooser(); viewModel.launchIntervalTimerFromDraft(context, draftKey, draft) },
       onTriggerWod = { onCloseChooser(); viewModel.launchWodTimerFromDraft(context, draftKey, draft) },
       onOpenHistory = { onOpenHistory(draft.itemId, draft.exerciseName, draft.kind) }
@@ -129,12 +138,15 @@ internal fun AccordionExerciseRow(
   historyCount: Int,
   isNewPr: Boolean = false,
   isExpanded: Boolean,
+  globalNormalRestSec: Int = AppSettings.DEFAULT_NORMAL_REST_SEC,
+  showTemplateDiff: Boolean = false,
   onToggleExpand: () -> Unit,
   onCheckedChange: (Boolean) -> Unit,
   onUpdate: (DraftEntryInput) -> Unit,
+  onSaveDefault: () -> Unit = {},
+  onResetDefault: () -> Unit = {},
   onTriggerDense5D: () -> Unit,
   onTriggerFailure3xMax: () -> Unit,
-  restPillLabel: String,
   onTriggerNormalRest: () -> Unit,
   onTriggerInterval: () -> Unit,
   onTriggerWod: () -> Unit = {},
@@ -154,12 +166,12 @@ internal fun AccordionExerciseRow(
     Column(modifier = Modifier.fillMaxWidth()) {
       AccordionHeaderRow(
         draft = draft, inlineMetrics = inlineMetrics, latest = latest, isNewPr = isNewPr, isExpanded = isExpanded,
-        restPillLabel = restPillLabel, onToggleExpand = onToggleExpand, onCheckedChange = onCheckedChange,
+        globalNormalRestSec = globalNormalRestSec, onToggleExpand = onToggleExpand, onCheckedChange = onCheckedChange,
         onTriggerDense5D = onTriggerDense5D, onTriggerFailure3xMax = onTriggerFailure3xMax,
         onTriggerNormalRest = onTriggerNormalRest, onTriggerInterval = onTriggerInterval, onTriggerWod = onTriggerWod
       )
       AnimatedVisibility(visible = isExpanded, enter = expandVertically(), exit = shrinkVertically()) {
-        AccordionExpandedBody(draft, catalog, prescription, latest, historyCount, onUpdate, onOpenHistory)
+        AccordionExpandedBody(draft, catalog, prescription, latest, historyCount, globalNormalRestSec, showTemplateDiff, onUpdate, onSaveDefault, onResetDefault, onOpenHistory)
       }
     }
   }
@@ -168,7 +180,7 @@ internal fun AccordionExerciseRow(
 @Composable
 private fun AccordionHeaderRow(
   draft: DraftEntryInput, inlineMetrics: String, latest: LoggedEntry?, isNewPr: Boolean, isExpanded: Boolean,
-  restPillLabel: String, onToggleExpand: () -> Unit, onCheckedChange: (Boolean) -> Unit,
+  globalNormalRestSec: Int, onToggleExpand: () -> Unit, onCheckedChange: (Boolean) -> Unit,
   onTriggerDense5D: () -> Unit, onTriggerFailure3xMax: () -> Unit, onTriggerNormalRest: () -> Unit,
   onTriggerInterval: () -> Unit, onTriggerWod: () -> Unit
 ) {
@@ -200,7 +212,7 @@ private fun AccordionHeaderRow(
       PrAmberPill(text = tr("NEW PR", "NEUER PR"), compact = true)
     }
     ExerciseQuickActionPill(
-      draft = draft, restPillLabel = restPillLabel, onTriggerDense5D = onTriggerDense5D,
+      draft = draft, globalNormalRestSec = globalNormalRestSec, onTriggerDense5D = onTriggerDense5D,
       onTriggerFailure3xMax = onTriggerFailure3xMax, onTriggerNormalRest = onTriggerNormalRest,
       onTriggerInterval = onTriggerInterval, onTriggerWod = onTriggerWod
     )
@@ -221,7 +233,7 @@ private fun AccordionHeaderRow(
 @Composable
 private fun ExerciseQuickActionPill(
   draft: DraftEntryInput,
-  restPillLabel: String,
+  globalNormalRestSec: Int,
   onTriggerDense5D: () -> Unit,
   onTriggerFailure3xMax: () -> Unit,
   onTriggerNormalRest: () -> Unit,
@@ -229,31 +241,18 @@ private fun ExerciseQuickActionPill(
   onTriggerWod: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
-  val spec: Triple<String, Pair<Color, Color>, () -> Unit>? = when {
-    draft.kind == BlockKind.STRENGTH && draft.setMode == SetMode.DENSE ->
-      Triple("▶ 5D", cs.primaryContainer to cs.onPrimaryContainer, onTriggerDense5D)
-    draft.kind == BlockKind.STRENGTH && draft.setMode == SetMode.THREE_X_MAX ->
-      Triple("▶ 3×Max", cs.tertiaryContainer to cs.onTertiaryContainer, onTriggerFailure3xMax)
-    draft.kind == BlockKind.STRENGTH && draft.setMode == SetMode.NORMAL ->
-      Triple(restPillLabel, cs.secondaryContainer to cs.onSecondaryContainer, onTriggerNormalRest)
-    draft.kind == BlockKind.INTERVAL ->
-      Triple(tr("▶ Interval", "▶ Intervall"), cs.primaryContainer to cs.onPrimaryContainer, onTriggerInterval)
-    draft.kind == BlockKind.WOD ->
-      Triple("▶ WOD", cs.primaryContainer to cs.onPrimaryContainer, onTriggerWod)
-    else -> null
+  val label = quickActionPillLabel(draft, globalNormalRestSec, LocalAppLanguage.current) ?: return
+  val (colors, onClick) = when {
+    draft.kind == BlockKind.STRENGTH && draft.setMode == SetMode.DENSE -> (cs.primaryContainer to cs.onPrimaryContainer) to onTriggerDense5D
+    draft.kind == BlockKind.STRENGTH && draft.setMode == SetMode.THREE_X_MAX -> (cs.tertiaryContainer to cs.onTertiaryContainer) to onTriggerFailure3xMax
+    draft.kind == BlockKind.STRENGTH && draft.setMode == SetMode.NORMAL -> (cs.secondaryContainer to cs.onSecondaryContainer) to onTriggerNormalRest
+    draft.kind == BlockKind.INTERVAL -> (cs.primaryContainer to cs.onPrimaryContainer) to onTriggerInterval
+    draft.kind == BlockKind.WOD -> (cs.primaryContainer to cs.onPrimaryContainer) to onTriggerWod
+    else -> return
   }
-  if (spec != null) {
-    val (label, colors, onClick) = spec
-    Spacer(modifier = Modifier.width(6.dp))
-    Surface(onClick = onClick, shape = CircleShape, color = colors.first) {
-      Text(
-        text = label,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        color = colors.second,
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-      )
-    }
+  Spacer(modifier = Modifier.width(6.dp))
+  Surface(onClick = onClick, shape = CircleShape, color = colors.first) {
+    Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.second, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
   }
 }
 
@@ -264,7 +263,11 @@ private fun AccordionExpandedBody(
   prescription: String,
   latest: LoggedEntry?,
   historyCount: Int,
+  globalNormalRestSec: Int,
+  showTemplateDiff: Boolean,
   onUpdate: (DraftEntryInput) -> Unit,
+  onSaveDefault: () -> Unit,
+  onResetDefault: () -> Unit,
   onOpenHistory: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
@@ -316,15 +319,17 @@ private fun AccordionExpandedBody(
         )
       }
     }
-      DraftEntryFieldsEditor(
-        draft = draft,
-        onUpdate = onUpdate,
-        markCompletedOnEdit = true,
-        showDurationField = false,
-        catalog = catalog
-      )
-    }
+    if (showTemplateDiff) TemplateDefaultDiffBar(onSaveDefault = onSaveDefault, onReset = onResetDefault)
+    DraftEntryFieldsEditor(
+      draft = draft,
+      onUpdate = onUpdate,
+      markCompletedOnEdit = true,
+      showDurationField = false,
+      catalog = catalog,
+      globalNormalRestSec = globalNormalRestSec
+    )
   }
+}
 
 @Composable
 internal fun NextSessionSignalRow(selected: ProgressionSignal, onSelect: (ProgressionSignal) -> Unit) {
@@ -345,7 +350,8 @@ internal fun DraftEntryFieldsEditor(
   onUpdate: (DraftEntryInput) -> Unit,
   markCompletedOnEdit: Boolean = true,
   showDurationField: Boolean = false,
-  catalog: List<CatalogExercise> = emptyList()
+  catalog: List<CatalogExercise> = emptyList(),
+  globalNormalRestSec: Int = AppSettings.DEFAULT_NORMAL_REST_SEC
 ) {
   fun applyEdit(transform: (DraftEntryInput) -> DraftEntryInput) {
     val next = transform(draft)
@@ -362,6 +368,7 @@ internal fun DraftEntryFieldsEditor(
     )
     BlockKind.STRENGTH -> {
       NextSessionSignalRow(draft.progressionSignal) { sig -> applyEdit { it.copy(progressionSignal = sig) } }
+      StrengthTimerAdjustStrip(draft, globalNormalRestSec, onUpdate, markCompletedOnEdit)
       PerSetStrengthEditor(draft = draft, onUpdate = onUpdate, markCompletedOnEdit = markCompletedOnEdit)
       CompactField(
         label = tr("Difficulty / Setup Note", "Schwierigkeit / Setup-Notiz"),
@@ -383,6 +390,10 @@ private fun IntervalExpandedFields(
   applyEdit: ((DraftEntryInput) -> DraftEntryInput) -> Unit
 ) {
   NextSessionSignalRow(draft.progressionSignal) { sig -> applyEdit { it.copy(progressionSignal = sig) } }
+  val (rounds, workSec, restSec) = parseIntervalDraftMetrics(draft)
+  IntervalStepperStrip(rounds, workSec, restSec) { r, w, rest ->
+    applyEdit { it.copy(intervalsText = r.toString(), workSecText = w.toString(), restSecText = rest.toString()) }
+  }
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     CompactField(tr("Rounds", "Runden"), draft.intervalsText, KeyboardType.Number, { v -> applyEdit { it.copy(intervalsText = v) } }, Modifier.weight(0.8f))
     CompactField(tr("Work (s/m:ss)", "Arbeit (s/m:ss)"), draft.workSecText, KeyboardType.Text, { v -> applyEdit { it.copy(workSecText = v) } }, Modifier.weight(1f))

@@ -44,8 +44,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.cyril.workouttracker.AppViewModel
 import com.cyril.workouttracker.data.DraftEntryInput
 import com.cyril.workouttracker.data.TimerPreset
+import com.cyril.workouttracker.data.TimerStageConfig
 import com.cyril.workouttracker.data.TimerStageType
 import com.cyril.workouttracker.data.formatSecondsShort
+import com.cyril.workouttracker.i18n.LocalAppLanguage
 import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.timer.ActivePhaseKind
 import com.cyril.workouttracker.timer.ActiveTimerUiState
@@ -57,6 +59,8 @@ import com.cyril.workouttracker.timer.TimerEngine
 import com.cyril.workouttracker.timer.TimerRuntimeSnapshot
 import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
 import com.cyril.workouttracker.ui.hr.FullScreenHeartRateBadge
+import com.cyril.workouttracker.ui.train.LiveTimerAdjustChipRow
+import com.cyril.workouttracker.ui.train.buildWodLiveAdjustButtons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,6 +88,7 @@ fun FullScreenTimerOverlay(viewModel: AppViewModel) {
         timer = activeTimer,
         tone = activeTone,
         palette = palette,
+        onAdjustTimer = viewModel::adjustActiveTimerAndSync,
         onOpenLogSheet = { title, prefill -> logDraftSheet = title to prefill }
       )
     }
@@ -130,6 +135,7 @@ private fun ActiveTimerOverlayBody(
   timer: ActiveTimerUiState,
   tone: TimerVisualTone,
   palette: TimerTonePalette,
+  onAdjustTimer: (() -> ActiveTimerUiState?) -> Unit,
   onOpenLogSheet: (String, DraftEntryInput) -> Unit
 ) {
   val context = LocalContext.current
@@ -143,11 +149,13 @@ private fun ActiveTimerOverlayBody(
       onIncrementRound = { WorkoutTimerCoordinator.incrementManualRound() },
       onTogglePause = { WorkoutTimerCoordinator.togglePauseWod(context) },
       onFinishStageEarly = { WorkoutTimerCoordinator.finishCurrentStageEarly(context) },
+      onTransformStage = { tx -> onAdjustTimer { WorkoutTimerCoordinator.updateWodActiveStage(context, tx) } },
       onOpenLogSheet = onOpenLogSheet
     )
     is ActiveTimerUiState.Dense -> DenseFullScreenContent(
       denseBar = timer.snapshot, tone = tone, palette = palette,
       onMinimize = { WorkoutTimerCoordinator.minimizeFullScreenTimer() },
+      onAdjustLive = { dr, di -> onAdjustTimer { WorkoutTimerCoordinator.adjustDenseLive(context, dr, di) } },
       onTogglePause = { WorkoutTimerCoordinator.togglePauseDense(context) },
       onReset = { WorkoutTimerCoordinator.resetDense(context) },
       onDismiss = { WorkoutTimerCoordinator.dismissDense(context) }
@@ -155,6 +163,7 @@ private fun ActiveTimerOverlayBody(
     is ActiveTimerUiState.Failure -> FailureFullScreenContent(
       failureBar = timer.snapshot, tone = tone, palette = palette,
       onMinimize = { WorkoutTimerCoordinator.minimizeFullScreenTimer() },
+      onAdjustLive = { ds, dr -> onAdjustTimer { WorkoutTimerCoordinator.adjustFailureLive(context, ds, dr) } },
       onAdvancePhase = { WorkoutTimerCoordinator.advanceFailurePhase(context) },
       onTogglePause = { WorkoutTimerCoordinator.togglePauseFailure(context) },
       onReset = { WorkoutTimerCoordinator.resetFailure(context) },
@@ -163,7 +172,7 @@ private fun ActiveTimerOverlayBody(
     is ActiveTimerUiState.NormalRest -> NormalRestFullScreenContent(
       restBar = timer.snapshot, tone = tone, palette = palette,
       onMinimize = { WorkoutTimerCoordinator.minimizeFullScreenTimer() },
-      onAdjustSeconds = { WorkoutTimerCoordinator.adjustNormalRestBy(it) },
+      onAdjustSeconds = { delta -> onAdjustTimer { WorkoutTimerCoordinator.adjustNormalRestBy(delta) } },
       onTogglePause = { WorkoutTimerCoordinator.toggleNormalRestPause(context) },
       onReset = { WorkoutTimerCoordinator.resetNormalRestBar(context) },
       onDismiss = { WorkoutTimerCoordinator.dismissNormalRestBar(context) }
@@ -217,6 +226,7 @@ private fun WodFullScreenContent(
   onIncrementRound: () -> Unit,
   onTogglePause: () -> Unit,
   onFinishStageEarly: () -> Unit,
+  onTransformStage: ((TimerStageConfig) -> TimerStageConfig) -> Unit,
   onOpenLogSheet: (String, DraftEntryInput) -> Unit
 ) {
   val badgeText = when (snap.phaseKind) {
@@ -249,7 +259,7 @@ private fun WodFullScreenContent(
     actions = {
       WodFullScreenActions(
         preset, snap, isManualRoundStage, isStandalone, linkedOrigin, palette,
-        onExit, onIncrementRound, onTogglePause, onFinishStageEarly, onOpenLogSheet
+        onExit, onIncrementRound, onTogglePause, onFinishStageEarly, onTransformStage, onOpenLogSheet
       )
     }
   )
@@ -267,9 +277,20 @@ private fun WodFullScreenActions(
   onIncrementRound: () -> Unit,
   onTogglePause: () -> Unit,
   onFinishStageEarly: () -> Unit,
+  onTransformStage: ((TimerStageConfig) -> TimerStageConfig) -> Unit,
   onOpenLogSheet: (String, DraftEntryInput) -> Unit
 ) {
+  val lang = LocalAppLanguage.current
   Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (!snap.isCompleted) {
+      preset.stages.getOrNull(snap.stageIndex)?.let { activeStage ->
+        LiveTimerAdjustChipRow(
+          buttons = buildWodLiveAdjustButtons(activeStage, lang, onTransformStage),
+          containerColor = palette.onCanvasColor.copy(alpha = 0.16f),
+          contentColor = palette.onCanvasColor
+        )
+      }
+    }
     if (!snap.isCompleted && isManualRoundStage) {
       FilledTonalButton(
         onClick = onIncrementRound, colors = tonalTimerButtonColors(palette),
@@ -317,6 +338,7 @@ private fun DenseFullScreenContent(
   tone: TimerVisualTone,
   palette: TimerTonePalette,
   onMinimize: () -> Unit,
+  onAdjustLive: (deltaRounds: Int, deltaIntervalSec: Int) -> Unit,
   onTogglePause: () -> Unit,
   onReset: () -> Unit,
   onDismiss: () -> Unit
@@ -324,13 +346,14 @@ private fun DenseFullScreenContent(
   val badgeText = when {
     denseBar.isCompleted -> tr("5D COMPLETE", "5D FERTIG")
     denseBar.isPrepPhase -> tr("GET READY", "BEREIT MACHEN")
-    else -> "5D DENSE"
+    denseBar.totalMinutes == 5 && denseBar.intervalSec == 60 -> "5D DENSE"
+    else -> "${denseBar.totalMinutes}×${formatSecondsShort(denseBar.intervalSec)} DENSE"
   }
   FullScreenTimerScaffold(
     header = {
       FullScreenHeaderRow(
         title = denseBar.exerciseName,
-        subtitle = if (denseBar.isCompleted) tr("All ${denseBar.totalMinutes} minutes complete", "Alle ${denseBar.totalMinutes} Minuten abgeschlossen")
+        subtitle = if (denseBar.isCompleted) tr("All ${denseBar.totalMinutes} rounds complete", "Alle ${denseBar.totalMinutes} Runden abgeschlossen")
         else tr("${denseBar.setsRemainingAfterCurrent} sets left • Total left ${formatSecondsShort(denseBar.totalSecondsRemaining)}", "Noch ${denseBar.setsRemainingAfterCurrent} Sätze • Gesamt noch ${formatSecondsShort(denseBar.totalSecondsRemaining)}"),
         palette = palette, onMinimize = onMinimize, onExit = onDismiss
       )
@@ -338,21 +361,30 @@ private fun DenseFullScreenContent(
     clockCard = {
       FullScreenClockCard(
         tone = tone, palette = palette, badgeText = badgeText,
-        stageTitle = if (denseBar.isPrepPhase) tr("Prepare for Set 1", "Bereit für Satz 1") else tr("Minute ${denseBar.currentMinuteNumber} of ${denseBar.totalMinutes}", "Minute ${denseBar.currentMinuteNumber} von ${denseBar.totalMinutes}"),
+        stageTitle = if (denseBar.isPrepPhase) tr("Prepare for Set 1", "Bereit für Satz 1")
+        else if (denseBar.intervalSec == 60) tr("Minute ${denseBar.currentMinuteNumber} of ${denseBar.totalMinutes}", "Minute ${denseBar.currentMinuteNumber} von ${denseBar.totalMinutes}")
+        else tr("Round ${denseBar.currentMinuteNumber} of ${denseBar.totalMinutes}", "Runde ${denseBar.currentMinuteNumber} von ${denseBar.totalMinutes}"),
         displaySeconds = if (denseBar.isCompleted) 0 else denseBar.secondsRemainingInMinute,
         progress = denseBar.minuteProgress, countdownBannerSeconds = denseBar.countdownBannerSeconds,
         counter = TimerVisualTheme.resolveCounter(denseBar),
         rightFooter = when {
           denseBar.isCompleted -> tr("Done", "Fertig")
-          denseBar.isPrepPhase -> tr("Next: Min 1", "Nächster: Min 1")
-          denseBar.currentMinuteNumber < denseBar.totalMinutes -> tr("Next: Min ${denseBar.currentMinuteNumber + 1}", "Nächster: Min ${denseBar.currentMinuteNumber + 1}")
+          denseBar.isPrepPhase -> tr("Next: Round 1", "Nächster: Runde 1")
+          denseBar.currentMinuteNumber < denseBar.totalMinutes -> tr("Next: Round ${denseBar.currentMinuteNumber + 1}", "Nächster: Runde ${denseBar.currentMinuteNumber + 1}")
           else -> tr("Next: Finish", "Nächster: Ziel")
         }
       )
     },
     actions = {
       if (!denseBar.isCompleted) {
-        FullScreenDualActionRow(if (denseBar.isRunning) "Pause" else tr("Resume", "Weiter"), onTogglePause, "Reset", onReset, palette)
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          LiveTimerAdjustChipRow(
+            buttons = listOf("-15s" to { onAdjustLive(0, -15) }, "+15s" to { onAdjustLive(0, 15) }, "-1 Rd" to { onAdjustLive(-1, 0) }, "+1 Rd" to { onAdjustLive(1, 0) }),
+            containerColor = palette.onCanvasColor.copy(alpha = 0.16f),
+            contentColor = palette.onCanvasColor
+          )
+          FullScreenDualActionRow(if (denseBar.isRunning) "Pause" else tr("Resume", "Weiter"), onTogglePause, "Reset", onReset, palette)
+        }
       } else {
         FullScreenDoneButton(tr("Done — Log Sets in Train", "Fertig — Sätze im Training eintragen"), palette, onDismiss)
       }
@@ -366,15 +398,17 @@ private fun FailureFullScreenContent(
   tone: TimerVisualTone,
   palette: TimerTonePalette,
   onMinimize: () -> Unit,
+  onAdjustLive: (deltaSets: Int, deltaRestSec: Int) -> Unit,
   onAdvancePhase: () -> Unit,
   onTogglePause: () -> Unit,
   onReset: () -> Unit,
   onDismiss: () -> Unit
 ) {
+  val restLabel = formatSecondsShort(failureBar.restDurationSec)
   val badgeText = when {
-    failureBar.isCompleted -> tr("3×MAX COMPLETE", "3×MAX FERTIG")
+    failureBar.isCompleted -> "${failureBar.totalSets}×MAX ${tr("COMPLETE", "FERTIG")}"
     failureBar.isPrepPhase -> tr("GET READY", "BEREIT MACHEN")
-    failureBar.isRestPhase -> tr("1:00 REST", "1:00 PAUSE")
+    failureBar.isRestPhase -> "$restLabel ${tr("REST", "PAUSE")}"
     else -> tr("TO FAILURE", "BIS MUSKELVERSAGEN")
   }
   FullScreenTimerScaffold(
@@ -409,7 +443,7 @@ private fun FailureFullScreenContent(
         }
       )
     },
-    actions = { FailureFullScreenActions(failureBar, palette, onAdvancePhase, onTogglePause, onReset, onDismiss) }
+    actions = { FailureFullScreenActions(failureBar, palette, onAdjustLive, onAdvancePhase, onTogglePause, onReset, onDismiss) }
   )
 }
 
@@ -417,17 +451,24 @@ private fun FailureFullScreenContent(
 private fun FailureFullScreenActions(
   failureBar: FailureSetBarSnapshot,
   palette: TimerTonePalette,
+  onAdjustLive: (deltaSets: Int, deltaRestSec: Int) -> Unit,
   onAdvancePhase: () -> Unit,
   onTogglePause: () -> Unit,
   onReset: () -> Unit,
   onDismiss: () -> Unit
 ) {
+  val restLabel = formatSecondsShort(failureBar.restDurationSec)
   Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     if (!failureBar.isCompleted) {
+      LiveTimerAdjustChipRow(
+        buttons = listOf("-15s" to { onAdjustLive(0, -15) }, "+15s" to { onAdjustLive(0, 15) }, "-1 Set" to { onAdjustLive(-1, 0) }, "+1 Set" to { onAdjustLive(1, 0) }),
+        containerColor = palette.onCanvasColor.copy(alpha = 0.16f),
+        contentColor = palette.onCanvasColor
+      )
       val primaryLabel = when {
         failureBar.isPrepPhase -> tr("Skip Prep → Set 1", "Vorbereitung überspr. → Satz 1")
         failureBar.isRestPhase -> tr("Skip Rest → Set ${failureBar.currentSetNumber + 1}", "Pause überspr. → Satz ${failureBar.currentSetNumber + 1}")
-        failureBar.currentSetNumber < failureBar.totalSets -> tr("Failure (Start 1:00 Rest)", "Versagen (1:00 Pause)")
+        failureBar.currentSetNumber < failureBar.totalSets -> tr("Failure (Start $restLabel Rest)", "Versagen ($restLabel Pause)")
         else -> tr("Done", "Fertig")
       }
       Button(

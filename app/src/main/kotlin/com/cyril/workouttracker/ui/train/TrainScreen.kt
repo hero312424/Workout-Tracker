@@ -46,7 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cyril.workouttracker.AppViewModel
-import com.cyril.workouttracker.data.AppSettings
 import com.cyril.workouttracker.data.BlockKind
 import com.cyril.workouttracker.data.CatalogExercise
 import com.cyril.workouttracker.data.DayTemplate
@@ -55,7 +54,6 @@ import com.cyril.workouttracker.data.WeekParity
 import com.cyril.workouttracker.data.WeekScheduleCalculator
 import com.cyril.workouttracker.data.WorkoutDraftBuilder
 import com.cyril.workouttracker.data.WorkoutTimeMode
-import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.i18n.LocalAppLanguage
 import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
 import com.cyril.workouttracker.i18n.tr
@@ -76,7 +74,6 @@ fun TrainScreen(viewModel: AppViewModel) {
   val draftsMap by viewModel.draftsBySlot.collectAsState()
   val activeDraftKeys by viewModel.activeDraftKeys.collectAsState()
   val lang = LocalAppLanguage.current
-  val restPillLabel = remember(state.settings.normalRestSec, lang) { "▶ ${lang.pick("Rest", "Pause")} ${formatSecondsShort(AppSettings.clampNormalRestSec(state.settings.normalRestSec))}" }
 
   val slotKey = viewModel.currentSlotKey()
   val draftKey = viewModel.currentDraftKey()
@@ -123,7 +120,7 @@ fun TrainScreen(viewModel: AppViewModel) {
     )
     TrainExerciseList(
       viewModel, state, catalog, listState, activeTemplate, draftKey, drafts, expandedItemId, isCustom, availableTimeModes,
-      effectiveTimeMode, restPillLabel, { isChoosingWorkout = false }, { showAddExerciseDialog = true },
+      effectiveTimeMode, { isChoosingWorkout = false }, { showAddExerciseDialog = true },
       { showEditTemplateSheet = true }, { id, name, kind -> inspectingProgressionTarget = Triple(id, name, kind) },
       Modifier.weight(1f).fillMaxWidth()
     )
@@ -150,7 +147,6 @@ private fun TrainExerciseList(
   isCustom: Boolean,
   availableTimeModes: List<WorkoutTimeMode>,
   effectiveTimeMode: WorkoutTimeMode,
-  restPillLabel: String,
   onCloseChooser: () -> Unit,
   onShowAddExercise: () -> Unit,
   onShowEditTemplate: () -> Unit,
@@ -200,8 +196,8 @@ private fun TrainExerciseList(
           draftKey = draftKey,
           draft = draft,
           effectiveTimeMode = effectiveTimeMode,
+          isCustom = isCustom,
           isExpanded = expandedItemId == draft.itemId,
-          restPillLabel = restPillLabel,
           onCloseChooser = onCloseChooser,
           onOpenHistory = onOpenHistory
         )
@@ -271,7 +267,8 @@ private fun TrainMinimizedTimerBars(viewModel: AppViewModel) {
       onExpandFullScreen = { WorkoutTimerCoordinator.expandFullScreenTimer() },
       onTogglePause = { WorkoutTimerCoordinator.togglePauseDense(context) },
       onReset = { WorkoutTimerCoordinator.resetDense(context) },
-      onDismiss = { WorkoutTimerCoordinator.dismissDense(context) }
+      onDismiss = { WorkoutTimerCoordinator.dismissDense(context) },
+      onAdjustLive = { dr, di -> viewModel.adjustActiveTimerAndSync { WorkoutTimerCoordinator.adjustDenseLive(context, dr, di) } }
     )
     is ActiveTimerUiState.Failure -> FailureSetTopBar(
       state = timer.snapshot,
@@ -279,12 +276,13 @@ private fun TrainMinimizedTimerBars(viewModel: AppViewModel) {
       onAdvancePhase = { WorkoutTimerCoordinator.advanceFailurePhase(context) },
       onTogglePause = { WorkoutTimerCoordinator.togglePauseFailure(context) },
       onReset = { WorkoutTimerCoordinator.resetFailure(context) },
-      onDismiss = { WorkoutTimerCoordinator.dismissFailure(context) }
+      onDismiss = { WorkoutTimerCoordinator.dismissFailure(context) },
+      onAdjustLive = { ds, dr -> viewModel.adjustActiveTimerAndSync { WorkoutTimerCoordinator.adjustFailureLive(context, ds, dr) } }
     )
     is ActiveTimerUiState.NormalRest -> NormalRestTopBar(
       state = timer.snapshot,
       onExpandFullScreen = { WorkoutTimerCoordinator.expandFullScreenTimer() },
-      onAdjustSeconds = { WorkoutTimerCoordinator.adjustNormalRestBy(it) },
+      onAdjustSeconds = { delta -> viewModel.adjustActiveTimerAndSync { WorkoutTimerCoordinator.adjustNormalRestBy(delta) } },
       onTogglePause = { WorkoutTimerCoordinator.toggleNormalRestPause(context) },
       onReset = { WorkoutTimerCoordinator.resetNormalRestBar(context) },
       onDismiss = { WorkoutTimerCoordinator.dismissNormalRestBar(context) }
@@ -292,9 +290,11 @@ private fun TrainMinimizedTimerBars(viewModel: AppViewModel) {
     is ActiveTimerUiState.Wod -> WodTimerTopBar(
       presetName = timer.preset.name,
       snapshot = timer.snapshot,
+      activeStage = timer.preset.stages.getOrNull(timer.snapshot.stageIndex),
       onExpandFullScreen = { WorkoutTimerCoordinator.expandFullScreenTimer() },
       onTogglePause = { WorkoutTimerCoordinator.togglePauseWod(context) },
-      onDismiss = { WorkoutTimerCoordinator.stopAndClearWod(context) }
+      onDismiss = { WorkoutTimerCoordinator.stopAndClearWod(context) },
+      onTransformStage = { tx -> viewModel.adjustActiveTimerAndSync { WorkoutTimerCoordinator.updateWodActiveStage(context, tx) } }
     )
   }
 }

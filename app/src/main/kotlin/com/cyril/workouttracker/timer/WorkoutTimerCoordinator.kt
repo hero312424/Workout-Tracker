@@ -3,6 +3,7 @@ package com.cyril.workouttracker.timer
 import android.content.Context
 import android.os.SystemClock
 import com.cyril.workouttracker.data.TimerPreset
+import com.cyril.workouttracker.data.TimerStageConfig
 import com.cyril.workouttracker.hr.HeartRateMonitorCoordinator
 import com.cyril.workouttracker.i18n.AppLanguage
 import kotlinx.coroutines.CoroutineScope
@@ -192,8 +193,27 @@ object WorkoutTimerCoordinator {
 
   // ---- Dense 5D Bar Controls ----
 
-  fun startDense5D(context: Context?, exerciseName: String, totalMinutes: Int = 5, prepCountdownSec: Int = 10) =
-    startSession(context, RuntimeTimerSession.Dense.start(exerciseName, totalMinutes, prepCountdownSec, realtimeClock()))
+  fun startDense5D(
+    context: Context?,
+    exerciseName: String,
+    totalMinutes: Int = 5,
+    prepCountdownSec: Int = 10,
+    intervalSec: Int = 60,
+    origin: LinkedTimerOrigin? = null
+  ) = startSession(context, RuntimeTimerSession.Dense.start(exerciseName, totalMinutes, prepCountdownSec, realtimeClock(), intervalSec, origin))
+
+  fun updateDenseConfig(context: Context?, totalMinutes: Int, intervalSec: Int): ActiveTimerUiState.Dense? {
+    val state = _timerState.value as? ActiveTimerUiState.Dense ?: return null
+    val session = runtimeSession as? RuntimeTimerSession.Dense ?: return null
+    val step = LiveTimerAdjuster.reanchorDense(session, state, totalMinutes, intervalSec, realtimeClock()) ?: return null
+    applyMutation(context, step)
+    return step.uiState as? ActiveTimerUiState.Dense
+  }
+
+  fun adjustDenseLive(context: Context?, deltaRounds: Int = 0, deltaIntervalSec: Int = 0): ActiveTimerUiState.Dense? {
+    val state = _timerState.value as? ActiveTimerUiState.Dense ?: return null
+    return updateDenseConfig(context, state.snapshot.totalMinutes + deltaRounds, state.snapshot.intervalSec + deltaIntervalSec)
+  }
 
   fun togglePauseDense(context: Context?) = togglePauseIf<ActiveTimerUiState.Dense>(context)
 
@@ -207,18 +227,32 @@ object WorkoutTimerCoordinator {
     if (_timerState.value is ActiveTimerUiState.Dense) dismissActiveTimer(context)
   }
 
-  // ---- 3×Max Failure + 1:00 Rest Bar Controls ----
+  // ---- 3×Max Failure + Rest Bar Controls ----
 
   fun startFailure3xMax(
     context: Context?,
     exerciseName: String,
     totalSets: Int = 3,
     restDurationSec: Int = 60,
-    prepCountdownSec: Int = 10
+    prepCountdownSec: Int = 10,
+    origin: LinkedTimerOrigin? = null
   ) = startSession(
     context,
-    RuntimeTimerSession.Failure.start(exerciseName, totalSets, restDurationSec, prepCountdownSec, realtimeClock())
+    RuntimeTimerSession.Failure.start(exerciseName, totalSets, restDurationSec, prepCountdownSec, realtimeClock(), origin)
   )
+
+  fun updateFailureConfig(context: Context?, totalSets: Int, restDurationSec: Int): ActiveTimerUiState.Failure? {
+    val state = _timerState.value as? ActiveTimerUiState.Failure ?: return null
+    val session = runtimeSession as? RuntimeTimerSession.Failure ?: return null
+    val step = LiveTimerAdjuster.reanchorFailure(session, state, totalSets, restDurationSec, realtimeClock()) ?: return null
+    applyMutation(context, step)
+    return step.uiState as? ActiveTimerUiState.Failure
+  }
+
+  fun adjustFailureLive(context: Context?, deltaSets: Int = 0, deltaRestSec: Int = 0): ActiveTimerUiState.Failure? {
+    val state = _timerState.value as? ActiveTimerUiState.Failure ?: return null
+    return updateFailureConfig(context, state.snapshot.totalSets + deltaSets, state.snapshot.restDurationSec + deltaRestSec)
+  }
 
   fun advanceFailurePhase(context: Context?) {
     val state = _timerState.value as? ActiveTimerUiState.Failure ?: return
@@ -241,14 +275,23 @@ object WorkoutTimerCoordinator {
 
   // ---- Normal Strength Rest Bar Controls ----
 
-  fun startNormalRestBar(context: Context?, exerciseName: String, durationSec: Int) =
-    startSession(context, RuntimeTimerSession.NormalRest.start(exerciseName, durationSec, realtimeClock()))
+  fun startNormalRestBar(context: Context?, exerciseName: String, durationSec: Int, origin: LinkedTimerOrigin? = null) =
+    startSession(context, RuntimeTimerSession.NormalRest.start(exerciseName, durationSec, realtimeClock(), origin = origin))
 
-  fun adjustNormalRestBy(deltaSec: Int) {
-    val state = _timerState.value as? ActiveTimerUiState.NormalRest ?: return
-    val session = runtimeSession as? RuntimeTimerSession.NormalRest ?: return
-    val step = session.adjustBy(state, deltaSec, realtimeClock()) ?: return
+  fun adjustNormalRestBy(deltaSec: Int): ActiveTimerUiState.NormalRest? {
+    val state = _timerState.value as? ActiveTimerUiState.NormalRest ?: return null
+    val session = runtimeSession as? RuntimeTimerSession.NormalRest ?: return null
+    val step = session.adjustBy(state, deltaSec, realtimeClock()) ?: return null
     applyMutation(appContext, step)
+    return step.uiState as? ActiveTimerUiState.NormalRest
+  }
+
+  fun updateNormalRestTarget(context: Context?, newDurationSec: Int): ActiveTimerUiState.NormalRest? {
+    val state = _timerState.value as? ActiveTimerUiState.NormalRest ?: return null
+    val session = runtimeSession as? RuntimeTimerSession.NormalRest ?: return null
+    val step = LiveTimerAdjuster.reanchorNormalRest(session, state, newDurationSec, realtimeClock()) ?: return null
+    applyMutation(context, step)
+    return step.uiState as? ActiveTimerUiState.NormalRest
   }
 
   fun toggleNormalRestPause(context: Context?) = togglePauseIf<ActiveTimerUiState.NormalRest>(context)
@@ -273,6 +316,17 @@ object WorkoutTimerCoordinator {
   ) {
     if (isStandalone) HeartRateMonitorCoordinator.resetSessionHr()
     startSession(context, RuntimeTimerSession.Wod.start(preset, isStandalone, origin, realtimeClock()))
+  }
+
+  fun updateWodActiveStage(
+    context: Context?,
+    transform: (TimerStageConfig) -> TimerStageConfig
+  ): ActiveTimerUiState.Wod? {
+    val state = _timerState.value as? ActiveTimerUiState.Wod ?: return null
+    val session = runtimeSession as? RuntimeTimerSession.Wod ?: return null
+    val step = LiveTimerAdjuster.reanchorWodStage(session, state, state.snapshot.stageIndex, transform, realtimeClock()) ?: return null
+    applyMutation(context, step)
+    return step.uiState as? ActiveTimerUiState.Wod
   }
 
   fun togglePauseWod(context: Context?) = togglePauseIf<ActiveTimerUiState.Wod>(context)

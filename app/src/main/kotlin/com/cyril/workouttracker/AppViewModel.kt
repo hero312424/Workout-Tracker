@@ -28,6 +28,7 @@ import com.cyril.workouttracker.i18n.AppLanguage
 import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.timer.LinkedTimerOrigin
+import com.cyril.workouttracker.timer.LiveTimerAdjuster
 import com.cyril.workouttracker.timer.TimerEngine
 import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
 import java.time.LocalDate
@@ -180,29 +181,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun selectWeek(week: WeekParity) {
-    resetSlotSelectionUi()
-    _selectedWeek.value = week
-    scheduleDraftPersistenceIfActive()
-  }
-
-  fun selectDayOfWeek(day: Int) {
-    resetSlotSelectionUi()
-    _selectedDayOfWeek.value = day.coerceIn(1, 7)
-    scheduleDraftPersistenceIfActive()
-  }
-
-  fun selectTimeMode(mode: WorkoutTimeMode) {
-    _expandedItemId.value = null
-    _selectedTimeMode.value = mode
-    scheduleDraftPersistenceIfActive()
-  }
+  fun selectWeek(week: WeekParity) { resetSlotSelectionUi(); _selectedWeek.value = week; scheduleDraftPersistenceIfActive() }
+  fun selectDayOfWeek(day: Int) { resetSlotSelectionUi(); _selectedDayOfWeek.value = day.coerceIn(1, 7); scheduleDraftPersistenceIfActive() }
+  fun selectTimeMode(mode: WorkoutTimeMode) { _expandedItemId.value = null; _selectedTimeMode.value = mode; scheduleDraftPersistenceIfActive() }
 
   fun assignWorkoutToSelectedDate(targetSlotId: String) {
     val date = displayedDateFor()
     resetSlotSelectionUi()
-    val defaultSlot = DayTemplate.slotIdFor(_selectedWeek.value, _selectedDayOfWeek.value)
-    val effectiveTarget = if (targetSlotId == defaultSlot) "" else targetSlotId
+    val effectiveTarget = if (targetSlotId == DayTemplate.slotIdFor(_selectedWeek.value, _selectedDayOfWeek.value)) "" else targetSlotId
     viewModelScope.launch { repository.setDateSlotOverride(date, effectiveTarget) }
   }
 
@@ -279,13 +265,50 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     return resolved.drafts
   }
 
-  fun updateDraftItem(draftKey: String, itemId: String, transform: (DraftEntryInput) -> DraftEntryInput) {
+  fun updateDraftItem(draftKey: String, itemId: String, transform: (DraftEntryInput) -> DraftEntryInput) =
+    updateDraftItemInternal(draftKey, itemId, syncTimer = true, transform = transform)
+
+  private fun updateDraftItemInternal(
+    draftKey: String,
+    itemId: String,
+    syncTimer: Boolean,
+    transform: (DraftEntryInput) -> DraftEntryInput
+  ) {
     resetStaleHrIfStartingFreshDraft()
     val currentList = _draftsBySlot.value[draftKey] ?: ensureDraftsForCurrentSlot()
-    val updated = currentList.map { if (it.itemId == itemId) transform(it) else it }
+    var previousItem: DraftEntryInput? = null
+    var updatedItem: DraftEntryInput? = null
+    val updated = currentList.map {
+      if (it.itemId == itemId) {
+        previousItem = it
+        transform(it).also { u -> updatedItem = u }
+      } else it
+    }
     _draftsBySlot.value = _draftsBySlot.value + (draftKey to updated)
     _activeDraftKeys.value = _activeDraftKeys.value + draftKey
     scheduleDraftPersistenceIfActive()
+    if (syncTimer) updatedItem?.let {
+      LiveTimerAdjuster.syncDraftToActiveTimer(getApplication(), draftKey, it, appState.value.settings.normalRestSec, previous = previousItem)
+    }
+  }
+
+  fun adjustActiveTimerAndSync(mutation: () -> ActiveTimerUiState?) {
+    val updated = mutation() ?: return
+    val origin = updated.origin ?: return
+    if (!_draftsBySlot.value.containsKey(origin.draftKey)) return
+    updateDraftItemInternal(origin.draftKey, origin.itemId, syncTimer = false) { LiveTimerAdjuster.applyActiveTimerToDraft(it, updated) }
+  }
+
+  fun saveDraftTimingAsTemplateDefault(slotId: String, draft: DraftEntryInput) {
+    val template = appState.value.templates[slotId] ?: return
+    val patched = template.items.map {
+      if (it.id == draft.itemId) LiveTimerAdjuster.patchTemplateItemFromDraft(it, draft, appState.value.settings.normalRestSec) else it
+    }
+    if (patched == template.items) return
+    viewModelScope.launch {
+      repository.saveTemplate(template.copy(items = patched))
+      postMessage(l("Saved default for ${draft.exerciseName}.", "Standard für ${draft.exerciseName} gespeichert."))
+    }
   }
 
   fun onCheckboxChangedForItem(draftKey: String, item: DraftEntryInput, checked: Boolean) =
@@ -351,38 +374,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun triggerDense5DBar(context: Context, draftKey: String, item: DraftEntryInput) {
-    updateDraftItem(draftKey, item.itemId) { it.copy(isCompleted = true, setMode = SetMode.DENSE, setsText = it.setsText.ifBlank { "5" }) }
-    WorkoutTimerCoordinator.startDense5D(context, item.exerciseName.ifBlank { "Dense Set" }, totalMinutes = 5)
+    val rounds = LiveTimerAdjuster.effectiveDenseRounds(item)
+    val intervalSec = LiveTimerAdjuster.effectiveDenseIntervalSec(item)
+    val name = item.exerciseName.ifBlank { "Dense Set" }
+    updateDraftItemInternal(draftKey, item.itemId, syncTimer = false) {
+      it.copy(isCompleted = true, setMode = SetMode.DENSE, setsText = rounds.toString(), workSecText = intervalSec.toString(), intervalsText = "")
+    }
+    WorkoutTimerCoordinator.startDense5D(context, name, totalMinutes = rounds, intervalSec = intervalSec, origin = LinkedTimerOrigin(draftKey, item.itemId, name))
   }
 
   fun triggerFailure3xMaxBar(context: Context, draftKey: String, item: DraftEntryInput) {
-    updateDraftItem(draftKey, item.itemId) { it.copy(isCompleted = true, setMode = SetMode.THREE_X_MAX, setsText = it.setsText.ifBlank { "3" }) }
-    WorkoutTimerCoordinator.startFailure3xMax(context, item.exerciseName.ifBlank { "3×Max Set" })
-  }
-
-  fun triggerNormalRestBar(context: Context, item: DraftEntryInput) {
-    val restSec = AppSettings.clampNormalRestSec(appState.value.settings.normalRestSec)
-    WorkoutTimerCoordinator.startNormalRestBar(context, item.exerciseName.ifBlank { "Strength Rest" }, restSec)
-  }
-
-  fun updateProgressionSteps(weightStepKg: Double, repStep: Int) {
-    viewModelScope.launch {
-      repository.updateProgressionSteps(weightStepKg, repStep)
-      evictCleanDraftPreviews()
+    val sets = LiveTimerAdjuster.effectiveFailureSets(item)
+    val restSec = LiveTimerAdjuster.effectiveFailureRestSec(item)
+    val name = item.exerciseName.ifBlank { "3×Max Set" }
+    updateDraftItemInternal(draftKey, item.itemId, syncTimer = false) {
+      it.copy(isCompleted = true, setMode = SetMode.THREE_X_MAX, setsText = sets.toString(), restSecText = restSec.toString(), intervalsText = "")
     }
+    WorkoutTimerCoordinator.startFailure3xMax(context, name, totalSets = sets, restDurationSec = restSec, origin = LinkedTimerOrigin(draftKey, item.itemId, name))
   }
 
-  fun updateNormalRestSec(seconds: Int) {
-    viewModelScope.launch { repository.updateNormalRestSec(seconds) }
+  fun triggerNormalRestBar(context: Context, draftKey: String, item: DraftEntryInput) {
+    val restSec = LiveTimerAdjuster.effectiveNormalRestSec(item, appState.value.settings.normalRestSec)
+    val name = item.exerciseName.ifBlank { "Strength Rest" }
+    WorkoutTimerCoordinator.startNormalRestBar(context, name, restSec, origin = LinkedTimerOrigin(draftKey, item.itemId, name))
   }
 
-  fun updateMaxHrBpm(maxHrBpm: Int) {
-    viewModelScope.launch { repository.updateMaxHrBpm(maxHrBpm) }
-  }
-
-  fun updateLanguage(language: AppLanguage) {
-    viewModelScope.launch { repository.updateLanguage(language) }
-  }
+  fun updateProgressionSteps(weightStepKg: Double, repStep: Int) { viewModelScope.launch { repository.updateProgressionSteps(weightStepKg, repStep); evictCleanDraftPreviews() } }
+  fun updateNormalRestSec(seconds: Int) { viewModelScope.launch { repository.updateNormalRestSec(seconds) } }
+  fun updateMaxHrBpm(maxHrBpm: Int) { viewModelScope.launch { repository.updateMaxHrBpm(maxHrBpm) } }
+  fun updateLanguage(language: AppLanguage) { viewModelScope.launch { repository.updateLanguage(language) } }
 
   fun launchIntervalTimerFromDraft(context: Context, draftKey: String, item: DraftEntryInput) {
     val resolvedDraftKey = if (_draftsBySlot.value.containsKey(draftKey)) draftKey else {
@@ -493,14 +513,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
   private fun scheduleDraftPersistenceIfActive() = repository.scheduleActiveDraftsSave(buildActiveDraftsSnapshot())
 
-  fun flushActiveDraftsNow() {
-    val snapshot = buildActiveDraftsSnapshot()
-    viewModelScope.launch { repository.persistOrClearActiveDraftsNow(snapshot) }
-  }
-
-  fun syncVaultOnResumeIfNeeded() {
-    viewModelScope.launch { repository.syncOnResumeIfNeeded() }
-  }
+  fun flushActiveDraftsNow() { val s = buildActiveDraftsSnapshot(); viewModelScope.launch { repository.persistOrClearActiveDraftsNow(s) } }
+  fun syncVaultOnResumeIfNeeded() { viewModelScope.launch { repository.syncOnResumeIfNeeded() } }
 
   fun logStandaloneTimerDraft(title: String, draft: DraftEntryInput) {
     val (cleanTitle, cleanDraft) = TimerEngine.normalizeStandaloneTimerLog(title, draft)
@@ -568,15 +582,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun saveTimerPreset(preset: TimerPreset) {
-    viewModelScope.launch {
-      repository.saveTimerPreset(preset)
-      postMessage(l("Saved preset '${preset.name}'", "Preset '${preset.name}' gespeichert"))
-    }
+    viewModelScope.launch { repository.saveTimerPreset(preset); postMessage(l("Saved preset '${preset.name}'", "Preset '${preset.name}' gespeichert")) }
   }
 
-  fun deleteTimerPreset(presetId: String) {
-    viewModelScope.launch { repository.deleteTimerPreset(presetId) }
-  }
+  fun deleteTimerPreset(presetId: String) { viewModelScope.launch { repository.deleteTimerPreset(presetId) } }
 
   companion object {
     const val CUSTOM_SLOT_KEY = "CUSTOM_ACTIVE"

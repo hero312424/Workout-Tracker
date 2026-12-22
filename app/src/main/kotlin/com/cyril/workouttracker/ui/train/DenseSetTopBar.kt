@@ -32,7 +32,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cyril.workouttracker.data.TimerStageConfig
 import com.cyril.workouttracker.data.formatSecondsShort
+import com.cyril.workouttracker.i18n.LocalAppLanguage
 import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.timer.ActivePhaseKind
 import com.cyril.workouttracker.timer.DenseBarSnapshot
@@ -50,7 +52,8 @@ fun DenseSetTopBar(
   onTogglePause: () -> Unit,
   onReset: () -> Unit,
   onDismiss: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  onAdjustLive: ((deltaRounds: Int, deltaIntervalSec: Int) -> Unit)? = null
 ) {
   val palette = rememberAnimatedTimerPalette(TimerVisualTheme.resolveTone(state))
   val counter = TimerVisualTheme.resolveCounter(state)
@@ -61,11 +64,12 @@ fun DenseSetTopBar(
     title = when {
       state.isCompleted -> "${tr("5D Done", "5D Fertig")} • ${state.exerciseName}"
       state.isPrepPhase -> "${tr("5D Get Ready", "5D Bereit machen")} • ${state.exerciseName}"
-      else -> "5D • ${state.exerciseName}"
+      state.totalMinutes == 5 && state.intervalSec == 60 -> "5D • ${state.exerciseName}"
+      else -> "${state.totalMinutes}×${formatSecondsShort(state.intervalSec)} • ${state.exerciseName}"
     },
     subtitle = when {
-      state.isCompleted -> tr("All ${state.totalMinutes} minutes complete", "Alle ${state.totalMinutes} Minuten abgeschlossen")
-      state.isPrepPhase -> tr("Starting Min 1/${state.totalMinutes} • Tap for full screen", "Start Min 1/${state.totalMinutes} • Für Vollbild tippen")
+      state.isCompleted -> tr("All ${state.totalMinutes} rounds complete", "Alle ${state.totalMinutes} Runden abgeschlossen")
+      state.isPrepPhase -> tr("Starting 1/${state.totalMinutes} • Tap for full screen", "Start 1/${state.totalMinutes} • Für Vollbild tippen")
       else -> tr("${state.setsRemainingAfterCurrent} left • Tap for full screen", "Noch ${state.setsRemainingAfterCurrent} • Für Vollbild tippen")
     },
     timeText = if (state.isCompleted) "0:00" else formatSecondsShort(state.secondsRemainingInMinute),
@@ -85,7 +89,22 @@ fun DenseSetTopBar(
         onReset = onReset,
         onDismiss = onDismiss
       )
-    }
+    },
+    bottomControls = if (!state.isCompleted && onAdjustLive != null) {
+      {
+        LiveTimerAdjustChipRow(
+          buttons = listOf(
+            "-15s" to { onAdjustLive(0, -15) },
+            "+15s" to { onAdjustLive(0, 15) },
+            "-1 Rd" to { onAdjustLive(-1, 0) },
+            "+1 Rd" to { onAdjustLive(1, 0) }
+          ),
+          containerColor = palette.onCardColor.copy(alpha = 0.20f),
+          contentColor = palette.onCardColor,
+          compact = true
+        )
+      }
+    } else null
   )
 }
 
@@ -97,25 +116,27 @@ fun FailureSetTopBar(
   onTogglePause: () -> Unit,
   onReset: () -> Unit,
   onDismiss: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  onAdjustLive: ((deltaSets: Int, deltaRestSec: Int) -> Unit)? = null
 ) {
   val palette = rememberAnimatedTimerPalette(TimerVisualTheme.resolveTone(state))
   val counter = TimerVisualTheme.resolveCounter(state)
   val isDeterminate = state.isPrepPhase || state.isRestPhase || state.isCompleted || !state.isRunning
+  val restLabel = formatSecondsShort(state.restDurationSec)
   CountdownTopBarShell(
     visible = state.isVisible,
     bgColor = palette.cardColor,
     fgColor = palette.onCardColor,
     title = when {
-      state.isCompleted -> "${tr("3×Max Done", "3×Max Fertig")} • ${state.exerciseName}"
-      state.isPrepPhase -> "${tr("3×Max Get Ready", "3×Max Bereit machen")} • ${state.exerciseName}"
-      state.isRestPhase -> "${tr("3×Max Rest", "3×Max Pause")} • ${state.exerciseName}"
-      else -> "3×Max • ${state.exerciseName}"
+      state.isCompleted -> "${state.totalSets}×Max ${tr("Done", "Fertig")} • ${state.exerciseName}"
+      state.isPrepPhase -> "${state.totalSets}×Max ${tr("Get Ready", "Bereit machen")} • ${state.exerciseName}"
+      state.isRestPhase -> "${state.totalSets}×Max ${tr("Rest", "Pause")} • ${state.exerciseName}"
+      else -> "${state.totalSets}×Max • ${state.exerciseName}"
     },
     subtitle = when {
       state.isCompleted -> tr("All ${state.totalSets} sets to failure complete", "Alle ${state.totalSets} Sätze bis Muskelversagen fertig")
       state.isPrepPhase -> tr("Starting Set 1/${state.totalSets} • Tap for full screen", "Start Satz 1/${state.totalSets} • Für Vollbild tippen")
-      state.isRestPhase -> tr("1:00 Break • Next: Set ${state.currentSetNumber + 1}/${state.totalSets}", "1:00 Pause • Nächster: Satz ${state.currentSetNumber + 1}/${state.totalSets}")
+      state.isRestPhase -> tr("$restLabel Break • Next: Set ${state.currentSetNumber + 1}/${state.totalSets}", "$restLabel Pause • Nächster: Satz ${state.currentSetNumber + 1}/${state.totalSets}")
       state.currentSetNumber < state.totalSets -> tr("As long as possible • Tap for full screen", "So lange wie möglich • Für Vollbild tippen")
       else -> tr("Final set till failure • Tap for full screen", "Letzter Satz bis Muskelversagen • Für Vollbild tippen")
     },
@@ -128,7 +149,22 @@ fun FailureSetTopBar(
     onExpandFullScreen = onExpandFullScreen,
     modifier = modifier,
     bottomControls = {
-      FailureTopBarControlsRow(state, palette.cardColor, palette.onCardColor, onAdvancePhase, onTogglePause, onReset, onDismiss)
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!state.isCompleted && onAdjustLive != null) {
+          LiveTimerAdjustChipRow(
+            buttons = listOf(
+              "-15s" to { onAdjustLive(0, -15) },
+              "+15s" to { onAdjustLive(0, 15) },
+              "-1 Set" to { onAdjustLive(-1, 0) },
+              "+1 Set" to { onAdjustLive(1, 0) }
+            ),
+            containerColor = palette.onCardColor.copy(alpha = 0.20f),
+            contentColor = palette.onCardColor,
+            compact = true
+          )
+        }
+        FailureTopBarControlsRow(state, palette.cardColor, palette.onCardColor, onAdvancePhase, onTogglePause, onReset, onDismiss)
+      }
     }
   )
 }
@@ -140,12 +176,15 @@ fun WodTimerTopBar(
   onExpandFullScreen: () -> Unit,
   onTogglePause: () -> Unit,
   onDismiss: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  activeStage: TimerStageConfig? = null,
+  onTransformStage: (((TimerStageConfig) -> TimerStageConfig) -> Unit)? = null
 ) {
   val snap = snapshot
   val tone = snap?.let(TimerVisualTheme::resolveTone) ?: TimerVisualTone.PREP
   val palette = rememberAnimatedTimerPalette(tone)
   val counter = snap?.let(TimerVisualTheme::resolveCounter)
+  val lang = LocalAppLanguage.current
   CountdownTopBarShell(
     visible = snap != null,
     bgColor = palette.cardColor,
@@ -174,7 +213,17 @@ fun WodTimerTopBar(
         onReset = null,
         onDismiss = onDismiss
       )
-    }
+    },
+    bottomControls = if (snap != null && !snap.isCompleted && activeStage != null && onTransformStage != null) {
+      {
+        LiveTimerAdjustChipRow(
+          buttons = buildWodLiveAdjustButtons(activeStage, lang, onTransformStage),
+          containerColor = palette.onCardColor.copy(alpha = 0.20f),
+          contentColor = palette.onCardColor,
+          compact = true
+        )
+      }
+    } else null
   )
 }
 
@@ -316,10 +365,11 @@ private fun FailureTopBarControlsRow(
     horizontalArrangement = Arrangement.SpaceBetween
   ) {
     if (!state.isCompleted) {
+      val restLabel = formatSecondsShort(state.restDurationSec)
       val actionLabel = when {
         state.isPrepPhase -> tr("Skip Prep → Set 1", "Vorbereitung überspr. → Satz 1")
         state.isRestPhase -> tr("Skip Rest → Set ${state.currentSetNumber + 1}", "Pause überspr. → Satz ${state.currentSetNumber + 1}")
-        state.currentSetNumber < state.totalSets -> tr("Failure (Start 1:00 Rest)", "Versagen (1:00 Pause)")
+        state.currentSetNumber < state.totalSets -> tr("Failure (Start $restLabel Rest)", "Versagen ($restLabel Pause)")
         else -> tr("Done", "Fertig")
       }
       if (state.isPrepPhase || state.isRestPhase) {
@@ -340,7 +390,7 @@ private fun FailureTopBarControlsRow(
         ) { Text(actionLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
       }
     } else {
-      Text(text = tr("Log your 3-set reps below", "Trage deine 3 Sätze unten ein"), style = MaterialTheme.typography.labelMedium, color = fgColor)
+      Text(text = tr("Log your ${state.totalSets}-set reps below", "Trage deine ${state.totalSets} Sätze unten ein"), style = MaterialTheme.typography.labelMedium, color = fgColor)
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
       TopBarUtilityButtons(

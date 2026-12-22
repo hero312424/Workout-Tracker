@@ -1,5 +1,6 @@
 package com.cyril.workouttracker.ui.train
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -23,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,7 +45,10 @@ import com.cyril.workouttracker.data.SetMode
 import com.cyril.workouttracker.data.TemplateItem
 import com.cyril.workouttracker.data.TemplateQuickImportParser
 import com.cyril.workouttracker.data.WodConfig
+import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.i18n.tr
+import com.cyril.workouttracker.timer.LiveTimerAdjuster
+import com.cyril.workouttracker.ui.theme.AppIcons
 import java.util.UUID
 
 private val MANUAL_SETS_REGEX = Regex("^(\\d+)\\s*[×x]")
@@ -60,7 +67,7 @@ internal fun TemplateEditorSheetContent(
   var showArchived by remember { mutableStateOf(false) }
   var showBulkPaste by remember { mutableStateOf(false) }
   var bulkPasteText by remember { mutableStateOf("") }
-  var editingKbIndex by remember { mutableStateOf<Int?>(null) }
+  var expandedItemId by remember { mutableStateOf<String?>(null) }
   var undoRemoved by remember { mutableStateOf<Pair<Int, TemplateItem>?>(null) }
 
   Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -90,29 +97,29 @@ internal fun TemplateEditorSheetContent(
     }
     TemplateItemsLazyList(
       items = items,
+      catalog = catalog,
       archivedItems = archivedItems,
       showArchived = showArchived,
-      editingKbIndex = editingKbIndex,
+      expandedItemId = expandedItemId,
       onToggleArchived = { showArchived = !showArchived },
-      onToggleKb = { idx -> editingKbIndex = if (editingKbIndex == idx) null else idx },
+      onToggleExpand = { id -> expandedItemId = if (expandedItemId == id) null else id },
       onMove = { from, to ->
         if (from in items.indices && to in items.indices) {
           items = items.toMutableList().apply { val m = removeAt(from); add(to, m) }
-          editingKbIndex = null
         }
       },
       onArchive = { index, item ->
         items = items.filterIndexed { i, _ -> i != index }
         archivedItems = archivedItems + item
-        editingKbIndex = null
+        if (expandedItemId == item.id) expandedItemId = null
       },
       onRemove = { index, item ->
         items = items.filterIndexed { i, _ -> i != index }
         undoRemoved = index to item
-        editingKbIndex = null
+        if (expandedItemId == item.id) expandedItemId = null
       },
-      onUpdateKbSwap = { index, kb ->
-        items = items.mapIndexed { i, existing -> if (i == index) existing.copy(kbSwapName = kb) else existing }
+      onUpdateItem = { updated ->
+        items = items.map { existing -> if (existing.id == updated.id) updated else existing }
       },
       onRestoreArchived = { arch ->
         archivedItems = archivedItems.filterNot { it.id == arch.id }
@@ -138,31 +145,33 @@ private fun TemplateUndoBanner(exerciseName: String, onUndo: () -> Unit) {
 @Composable
 private fun TemplateItemsLazyList(
   items: List<TemplateItem>,
+  catalog: List<CatalogExercise>,
   archivedItems: List<TemplateItem>,
   showArchived: Boolean,
-  editingKbIndex: Int?,
+  expandedItemId: String?,
   onToggleArchived: () -> Unit,
-  onToggleKb: (Int) -> Unit,
+  onToggleExpand: (String) -> Unit,
   onMove: (Int, Int) -> Unit,
   onArchive: (Int, TemplateItem) -> Unit,
   onRemove: (Int, TemplateItem) -> Unit,
-  onUpdateKbSwap: (Int, String) -> Unit,
+  onUpdateItem: (TemplateItem) -> Unit,
   onRestoreArchived: (TemplateItem) -> Unit,
   onDeleteArchived: (TemplateItem) -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
-  LazyColumn(modifier = Modifier.fillMaxWidth().height(250.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+  LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
       TemplateItemEditorRow(
         item = item,
+        catalog = catalog,
         index = index,
         totalCount = items.size,
-        isEditingKb = editingKbIndex == index,
-        onToggleKb = { onToggleKb(index) },
+        isExpanded = expandedItemId == item.id,
+        onToggleExpand = { onToggleExpand(item.id) },
         onMove = onMove,
         onArchive = { onArchive(index, item) },
         onRemove = { onRemove(index, item) },
-        onUpdateKbSwap = { onUpdateKbSwap(index, it) }
+        onUpdateItem = onUpdateItem
       )
     }
     if (archivedItems.isNotEmpty()) {
@@ -219,6 +228,10 @@ private fun TemplateAddExerciseCard(
   var newItemSetMode by remember { mutableStateOf(SetMode.NORMAL) }
   var newItemTarget by remember { mutableStateOf("") }
   var newItemKbSwap by remember { mutableStateOf("") }
+  var newIntervalRounds by remember { mutableIntStateOf(6) }
+  var newIntervalWorkSec by remember { mutableIntStateOf(40) }
+  var newIntervalRestSec by remember { mutableIntStateOf(20) }
+  var newStrengthTimingSec by remember { mutableStateOf<Int?>(null) }
   var newWodConfig by remember { mutableStateOf(WodConfig()) }
   var showPicker by remember { mutableStateOf(false) }
 
@@ -232,7 +245,8 @@ private fun TemplateAddExerciseCard(
         onToggleBulkPaste = onToggleBulkPaste
       )
       TemplateNewItemFields(
-        catalog, showPicker, newItemName, newItemKind, newItemSetMode, newItemTarget, newItemKbSwap, newWodConfig,
+        catalog, showPicker, newItemName, newItemKind, newItemSetMode, newItemTarget, newItemKbSwap,
+        newIntervalRounds, newIntervalWorkSec, newIntervalRestSec, newStrengthTimingSec, newWodConfig,
         onNameChange = { newItemName = it },
         onPickCatalog = { picked ->
           newItemName = picked.displayName
@@ -242,8 +256,10 @@ private fun TemplateAddExerciseCard(
           }
         },
         onTargetChange = { newItemTarget = it },
-        onSetModeChange = { newItemSetMode = it },
+        onSetModeChange = { newItemSetMode = it; newStrengthTimingSec = null },
         onKbSwapChange = { newItemKbSwap = it },
+        onIntervalChange = { r, w, rest -> newIntervalRounds = r; newIntervalWorkSec = w; newIntervalRestSec = rest },
+        onStrengthTimingChange = { newStrengthTimingSec = it },
         onWodConfigChange = { newWodConfig = it }
       )
       Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -252,7 +268,7 @@ private fun TemplateAddExerciseCard(
           labelFontSize = 11.sp,
           onSelect = {
             newItemKind = it
-            if (it != BlockKind.STRENGTH) newItemSetMode = SetMode.NORMAL
+            if (it != BlockKind.STRENGTH) { newItemSetMode = SetMode.NORMAL; newStrengthTimingSec = null }
           }
         )
         Button(
@@ -260,12 +276,15 @@ private fun TemplateAddExerciseCard(
             val resolvedName = newItemName.trim().ifEmpty { if (newItemKind == BlockKind.WOD) newWodConfig.format.chipLabel() else "" }
             val created = buildManualTemplateItem(
               slotId, resolvedName, newItemKind, newItemSetMode, newItemTarget, newItemKbSwap,
-              if (newItemKind == BlockKind.WOD) newWodConfig.sanitized() else null
+              if (newItemKind == BlockKind.WOD) newWodConfig.sanitized() else null,
+              intervalDefaults = if (newItemKind == BlockKind.INTERVAL) Triple(newIntervalRounds, newIntervalWorkSec, newIntervalRestSec) else null,
+              strengthTimingSec = if (newItemKind == BlockKind.STRENGTH) newStrengthTimingSec else null
             ) ?: return@Button
             onAddItem(created)
             newItemName = ""
             newItemTarget = ""
             newItemKbSwap = ""
+            newStrengthTimingSec = null
             newWodConfig = WodConfig()
           },
           enabled = newItemName.isNotBlank() || newItemKind == BlockKind.WOD,
@@ -311,12 +330,18 @@ private fun TemplateNewItemFields(
   newItemSetMode: SetMode,
   newItemTarget: String,
   newItemKbSwap: String,
+  newIntervalRounds: Int,
+  newIntervalWorkSec: Int,
+  newIntervalRestSec: Int,
+  newStrengthTimingSec: Int?,
   newWodConfig: WodConfig,
   onNameChange: (String) -> Unit,
   onPickCatalog: (CatalogExercise) -> Unit,
   onTargetChange: (String) -> Unit,
   onSetModeChange: (SetMode) -> Unit,
   onKbSwapChange: (String) -> Unit,
+  onIntervalChange: (Int, Int, Int) -> Unit,
+  onStrengthTimingChange: (Int?) -> Unit,
   onWodConfigChange: (WodConfig) -> Unit
 ) {
   if (showPicker && newItemKind != BlockKind.WOD) {
@@ -330,18 +355,35 @@ private fun TemplateNewItemFields(
   } else {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       CompactField(if (newItemKind == BlockKind.WOD) tr("WOD Title", "WOD-Titel") else tr("Exercise / Interval Name", "Übung / Intervall-Name"), newItemName, KeyboardType.Text, onNameChange, Modifier.weight(1.4f))
-      if (newItemKind != BlockKind.WOD) {
+      if (newItemKind != BlockKind.WOD && newItemKind != BlockKind.INTERVAL) {
         CompactField(tr("Target (e.g. 2×10)", "Ziel (z. B. 2×10)"), newItemTarget, KeyboardType.Text, onTargetChange, Modifier.weight(0.9f))
       }
     }
   }
-  if (newItemKind == BlockKind.WOD) {
-    WodConfigEditor(wodConfig = newWodConfig, catalog = catalog, onChange = onWodConfigChange)
-  } else if (newItemKind == BlockKind.STRENGTH) {
-    SetModeSegmentedRow(selected = newItemSetMode, onSelect = onSetModeChange)
-    if (newItemSetMode == SetMode.DENSE) {
-      CompactField(tr("Quick KB Swap (optional, e.g. KB Swings)", "Quick-KB-Tausch (optional, z. B. KB Swings)"), newItemKbSwap, KeyboardType.Text, onKbSwapChange, Modifier.fillMaxWidth())
+  when (newItemKind) {
+    BlockKind.WOD -> WodConfigEditor(wodConfig = newWodConfig, catalog = catalog, onChange = onWodConfigChange)
+    BlockKind.INTERVAL -> IntervalStepperStrip(newIntervalRounds, newIntervalWorkSec, newIntervalRestSec, onIntervalChange)
+    BlockKind.STRENGTH -> {
+      SetModeSegmentedRow(selected = newItemSetMode, onSelect = onSetModeChange)
+      val (label, baseSec, minSec, maxSec) = when (newItemSetMode) {
+        SetMode.DENSE -> listOf(tr("5D Cadence", "5D Intervall"), 60, LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC, LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC)
+        SetMode.THREE_X_MAX -> listOf(tr("Rest Break", "Satzpause"), 60, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC)
+        SetMode.NORMAL -> listOf(tr("Exercise Rest (optional)", "Satzpause (optional)"), 120, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC)
+      }
+      val curSec = newStrengthTimingSec ?: (baseSec as Int)
+      CompactStepperRow(
+        label = label as String,
+        valueText = if (newItemSetMode == SetMode.NORMAL && newStrengthTimingSec == null) tr("Global", "Global") else formatSecondsShort(curSec),
+        canDecrease = curSec > (minSec as Int),
+        canIncrease = curSec < (maxSec as Int),
+        onDecrease = { onStrengthTimingChange(LiveTimerAdjuster.stepFixedSec(curSec, -15, minSec, maxSec)) },
+        onIncrease = { onStrengthTimingChange(LiveTimerAdjuster.stepFixedSec(curSec, 15, minSec, maxSec)) }
+      )
+      if (newItemSetMode == SetMode.DENSE) {
+        CompactField(tr("Quick KB Swap (optional, e.g. KB Swings)", "Quick-KB-Tausch (optional, z. B. KB Swings)"), newItemKbSwap, KeyboardType.Text, onKbSwapChange, Modifier.fillMaxWidth())
+      }
     }
+    BlockKind.SKILL_PREP, BlockKind.PLYO -> Unit
   }
 }
 
@@ -352,13 +394,18 @@ private fun buildManualTemplateItem(
   setMode: SetMode,
   rawTarget: String,
   rawKbSwap: String,
-  wodConfig: WodConfig? = null
+  wodConfig: WodConfig? = null,
+  intervalDefaults: Triple<Int, Int, Int>? = null,
+  strengthTimingSec: Int? = null
 ): TemplateItem? {
   val cleanName = rawName.trim().ifEmpty { return null }
   val target = rawTarget.trim()
   val setsMatch = MANUAL_SETS_REGEX.find(target)
   val repsMatch = MANUAL_REPS_REGEX.find(target)
   val effectiveSetMode = if (kind == BlockKind.STRENGTH) setMode else SetMode.NORMAL
+  val intervalSummary = intervalDefaults?.let { (r, w, rest) ->
+    if (rest > 0) "${r}×${formatSecondsShort(w)}/${formatSecondsShort(rest)}" else "${r}×${formatSecondsShort(w)}"
+  }.orEmpty()
   return TemplateItem(
     id = "${slotId.lowercase()}_${TemplateQuickImportParser.slugify(cleanName)}_${UUID.randomUUID().toString().take(4)}",
     exerciseName = cleanName,
@@ -366,6 +413,7 @@ private fun buildManualTemplateItem(
     defaultSetMode = effectiveSetMode,
     targetPrescription = when {
       kind == BlockKind.WOD -> wodConfig?.compactSummary().orEmpty()
+      kind == BlockKind.INTERVAL -> target.ifBlank { intervalSummary }
       target.isNotBlank() -> target
       effectiveSetMode == SetMode.DENSE -> "5D"
       effectiveSetMode == SetMode.THREE_X_MAX -> "3×Max"
@@ -380,6 +428,17 @@ private fun buildManualTemplateItem(
       SetMode.THREE_X_MAX -> repsMatch?.groupValues?.get(1)?.trim().orEmpty().ifBlank { "max" }
       else -> repsMatch?.groupValues?.get(1)?.trim().orEmpty()
     },
+    defaultIntervals = intervalDefaults?.first,
+    defaultWorkSec = when {
+      kind == BlockKind.INTERVAL -> intervalDefaults?.second
+      kind == BlockKind.STRENGTH && effectiveSetMode == SetMode.DENSE -> strengthTimingSec
+      else -> null
+    },
+    defaultRestSec = when {
+      kind == BlockKind.INTERVAL -> intervalDefaults?.third
+      kind == BlockKind.STRENGTH && effectiveSetMode != SetMode.DENSE -> strengthTimingSec
+      else -> null
+    },
     kbSwapName = if (effectiveSetMode == SetMode.DENSE) rawKbSwap.trim() else "",
     wodConfig = if (kind == BlockKind.WOD) wodConfig else null
   )
@@ -388,14 +447,15 @@ private fun buildManualTemplateItem(
 @Composable
 private fun TemplateItemEditorRow(
   item: TemplateItem,
+  catalog: List<CatalogExercise>,
   index: Int,
   totalCount: Int,
-  isEditingKb: Boolean,
-  onToggleKb: () -> Unit,
+  isExpanded: Boolean,
+  onToggleExpand: () -> Unit,
   onMove: (Int, Int) -> Unit,
   onArchive: () -> Unit,
   onRemove: () -> Unit,
-  onUpdateKbSwap: (String) -> Unit
+  onUpdateItem: (TemplateItem) -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
@@ -409,7 +469,11 @@ private fun TemplateItemEditorRow(
   ) {
     Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
       Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+          modifier = Modifier.fillMaxWidth().clickable(onClick = onToggleExpand),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween
+        ) {
           if (totalCount > 1) {
             DragReorderHandle(index = index, itemCount = totalCount, stepHeightDp = 54.dp, onMove = onMove, onDragOffsetChanged = { dragOffsetY = it })
           }
@@ -417,25 +481,28 @@ private fun TemplateItemEditorRow(
             Text(item.exerciseName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val kbHint = if (item.kbSwapName.isNotBlank()) " → KB: ${item.kbSwapName}" else ""
             val modeTag = when (item.defaultSetMode) {
-              SetMode.DENSE -> " • 5D"
-              SetMode.THREE_X_MAX -> " • 3×Max"
-              SetMode.NORMAL -> ""
+              SetMode.DENSE -> " • ${item.defaultSets ?: 5}×${formatSecondsShort(item.defaultWorkSec ?: 60)}"
+              SetMode.THREE_X_MAX -> " • ${item.defaultSets ?: 3}×Max (${formatSecondsShort(item.defaultRestSec ?: 60)})"
+              SetMode.NORMAL -> item.defaultRestSec?.let { " • Rest ${formatSecondsShort(it)}" }.orEmpty()
             }
-            val sub = if (item.kind == BlockKind.WOD) item.wodConfig?.compactSummary().orEmpty() else "${item.kind.name}$modeTag ${item.targetPrescription}$kbHint"
-            Text(sub, fontSize = 11.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = when (item.kind) {
+              BlockKind.WOD -> item.wodConfig?.compactSummary().orEmpty()
+              BlockKind.INTERVAL -> {
+                val r = item.defaultIntervals; val w = item.defaultWorkSec; val rest = item.defaultRestSec ?: 0
+                if (r != null && w != null) "${r}×${formatSecondsShort(w)}" + (if (rest > 0) "/${formatSecondsShort(rest)}" else "") else item.targetPrescription
+              }
+              else -> "${item.kind.name}$modeTag ${item.targetPrescription}$kbHint"
+            }
+            Text(sub.trim(), fontSize = 11.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
-          if (item.kind == BlockKind.STRENGTH && item.defaultSetMode == SetMode.DENSE) {
-            TextButton(onClick = onToggleKb) { Text("KB", fontSize = 11.sp) }
-          }
-        }
-        if (isEditingKb && item.defaultSetMode == SetMode.DENSE) {
-          CompactField(
-            label = tr("Quick KB Swap (blank = keep 5D un-swapped)", "Quick-KB-Tausch (leer = 5D unverändert)"),
-            value = item.kbSwapName,
-            keyboardType = KeyboardType.Text,
-            onValueChange = onUpdateKbSwap,
-            modifier = Modifier.fillMaxWidth()
+          Icon(
+            imageVector = if (isExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
+            contentDescription = if (isExpanded) tr("Collapse", "Einklappen") else tr("Edit", "Bearbeiten"),
+            tint = cs.onSurfaceVariant
           )
+        }
+        if (isExpanded) {
+          TemplateItemInlineEditor(item = item, catalog = catalog, onUpdate = onUpdateItem)
         }
       }
     }

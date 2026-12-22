@@ -162,6 +162,7 @@ object WorkoutDraftBuilder {
     } else {
       latest?.weightKg.orEmpty() to latest?.repsCompleted.orEmpty()
     }
+    val isStrength = item.kind == BlockKind.STRENGTH
     return DraftEntryInput(
       itemId = item.id,
       exerciseName = item.exerciseName,
@@ -171,9 +172,18 @@ object WorkoutDraftBuilder {
       setsText = defaultSets?.toString().orEmpty(),
       repsText = progReps.ifBlank { item.defaultReps },
       weightText = progWeight,
-      intervalsText = (latest?.intervals ?: item.defaultIntervals)?.toString().orEmpty(),
-      workSecText = (latest?.workSec ?: item.defaultWorkSec)?.toString().orEmpty(),
-      restSecText = (latest?.restSec ?: item.defaultRestSec)?.toString().orEmpty(),
+      intervalsText = if (isStrength) "" else (item.defaultIntervals ?: latest?.intervals)?.toString().orEmpty(),
+      workSecText = when {
+        isStrength && mode == SetMode.DENSE -> (item.defaultWorkSec ?: 60).toString()
+        isStrength -> ""
+        else -> (item.defaultWorkSec ?: latest?.workSec)?.toString().orEmpty()
+      },
+      restSecText = when {
+        isStrength && mode == SetMode.THREE_X_MAX -> (item.defaultRestSec ?: 60).toString()
+        isStrength && mode == SetMode.NORMAL -> item.defaultRestSec?.toString().orEmpty()
+        isStrength -> ""
+        else -> (item.defaultRestSec ?: latest?.restSec)?.toString().orEmpty()
+      },
       avgPowerText = latest?.avgPowerWatts?.toString().orEmpty(),
       difficultyNote = "",
       progressionSignal = ProgressionSignal.EQUAL
@@ -225,6 +235,7 @@ object WorkoutDraftBuilder {
         setsText = "3",
         repsText = progReps.ifBlank { "max" },
         weightText = progWeight,
+        restSecText = (item.defaultRestSec ?: 60).toString(),
         difficultyNote = "",
         progressionSignal = ProgressionSignal.EQUAL
       )
@@ -253,6 +264,7 @@ object WorkoutDraftBuilder {
         setsText = "5",
         repsText = progReps.ifBlank { item.quickOverrideReps.ifBlank { item.defaultReps } },
         weightText = progWeight,
+        workSecText = (item.defaultWorkSec ?: 60).toString(),
         difficultyNote = "",
         progressionSignal = ProgressionSignal.EQUAL
       )

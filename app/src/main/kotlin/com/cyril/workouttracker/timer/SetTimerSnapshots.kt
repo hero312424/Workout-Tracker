@@ -21,11 +21,12 @@ data class DenseBarSnapshot(
   val isVisible: Boolean = false,
   val exerciseName: String = "",
   val totalMinutes: Int = 5,
+  val intervalSec: Int = 60,
   val isPrepPhase: Boolean = false,
-  val currentMinuteNumber: Int = 1, // 1..5
+  val currentMinuteNumber: Int = 1, // 1..totalMinutes
   val setsRemainingAfterCurrent: Int = 4,
   val elapsedInMinuteMs: Long = 0L,
-  val minuteProgress: Float = 0f, // 0f..1f sweeping each prep/60s minute
+  val minuteProgress: Float = 0f, // 0f..1f sweeping each prep/interval
   val secondsRemainingInMinute: Int = 60,
   val totalSecondsRemaining: Int = 300,
   val countdownBannerSeconds: Int? = null,
@@ -38,17 +39,21 @@ data class DenseBarSnapshot(
       elapsedMs: Long,
       totalMinutes: Int = 5,
       isRunning: Boolean,
-      prepCountdownSec: Int = 0
+      prepCountdownSec: Int = 0,
+      intervalSec: Int = 60
     ): DenseBarSnapshot {
       val safeTotalMin = totalMinutes.coerceAtLeast(1)
+      val safeIntervalSec = intervalSec.coerceAtLeast(5)
+      val intervalMs = safeIntervalSec * 1000L
       val prepMs = prepCountdownSec.coerceAtLeast(0) * 1000L
-      val totalWorkMs = safeTotalMin * 60_000L
+      val totalWorkMs = safeTotalMin * intervalMs
       val totalMs = prepMs + totalWorkMs
       val clamped = elapsedMs.coerceIn(0L, totalMs)
       val base = DenseBarSnapshot(
         isVisible = true,
         exerciseName = exerciseName,
         totalMinutes = safeTotalMin,
+        intervalSec = safeIntervalSec,
         isRunning = isRunning
       )
 
@@ -61,7 +66,7 @@ data class DenseBarSnapshot(
           elapsedInMinuteMs = clamped,
           minuteProgress = (clamped.toFloat() / prepMs.toFloat()).coerceIn(0f, 1f),
           secondsRemainingInMinute = remPrepSec,
-          totalSecondsRemaining = safeTotalMin * 60,
+          totalSecondsRemaining = safeTotalMin * safeIntervalSec,
           countdownBannerSeconds = remPrepSec.takeIf { it in 1..10 }
         )
       }
@@ -70,7 +75,7 @@ data class DenseBarSnapshot(
         return base.copy(
           currentMinuteNumber = safeTotalMin,
           setsRemainingAfterCurrent = 0,
-          elapsedInMinuteMs = 60_000L,
+          elapsedInMinuteMs = intervalMs,
           minuteProgress = 1f,
           secondsRemainingInMinute = 0,
           totalSecondsRemaining = 0,
@@ -80,14 +85,14 @@ data class DenseBarSnapshot(
       }
 
       val workElapsed = clamped - prepMs
-      val minuteIdx = (workElapsed / 60_000L).toInt().coerceIn(0, safeTotalMin - 1)
-      val inMinMs = workElapsed % 60_000L
-      val secRemInMin = ceilSeconds(60_000L - inMinMs).coerceIn(1, 60)
+      val minuteIdx = (workElapsed / intervalMs).toInt().coerceIn(0, safeTotalMin - 1)
+      val inMinMs = workElapsed % intervalMs
+      val secRemInMin = ceilSeconds(intervalMs - inMinMs).coerceIn(1, safeIntervalSec)
       return base.copy(
         currentMinuteNumber = minuteIdx + 1,
         setsRemainingAfterCurrent = (safeTotalMin - (minuteIdx + 1)).coerceAtLeast(0),
         elapsedInMinuteMs = inMinMs,
-        minuteProgress = (inMinMs.toFloat() / 60_000f).coerceIn(0f, 1f),
+        minuteProgress = (inMinMs.toFloat() / intervalMs.toFloat()).coerceIn(0f, 1f),
         secondsRemainingInMinute = secRemInMin,
         totalSecondsRemaining = ceilSeconds(totalWorkMs - workElapsed),
         countdownBannerSeconds = secRemInMin.takeIf { it in 1..10 }
@@ -98,11 +103,14 @@ data class DenseBarSnapshot(
       prevElapsedMs: Long,
       newElapsedMs: Long,
       totalMinutes: Int = 5,
-      prepCountdownSec: Int = 0
+      prepCountdownSec: Int = 0,
+      intervalSec: Int = 60
     ): SoundCueType {
       if (newElapsedMs <= prevElapsedMs) return SoundCueType.NONE
+      val safeIntervalSec = intervalSec.coerceAtLeast(5)
+      val intervalMs = safeIntervalSec * 1000L
       val prepMs = prepCountdownSec.coerceAtLeast(0) * 1000L
-      val totalMs = prepMs + totalMinutes.coerceAtLeast(1) * 60_000L
+      val totalMs = prepMs + totalMinutes.coerceAtLeast(1) * intervalMs
       if (prevElapsedMs < totalMs && newElapsedMs >= totalMs) return SoundCueType.FINISH_BEEP
 
       if (prepMs > 0L) {
@@ -119,10 +127,12 @@ data class DenseBarSnapshot(
       val newWholeSec = ((newElapsedMs - prepMs).coerceAtLeast(0L) / 1000L).toInt()
       if (newWholeSec == prevWholeSec) return SoundCueType.NONE
 
-      return when (newWholeSec % 60) {
-        0 -> SoundCueType.HIGH_BEEP
-        50 -> SoundCueType.TEN_SEC_WARNING
-        57, 58, 59 -> SoundCueType.LOW_BEEP
+      val secInInterval = newWholeSec % safeIntervalSec
+      val remInInterval = safeIntervalSec - secInInterval
+      return when {
+        secInInterval == 0 -> SoundCueType.HIGH_BEEP
+        remInInterval == 10 -> SoundCueType.TEN_SEC_WARNING
+        remInInterval in 1..3 -> SoundCueType.LOW_BEEP
         else -> SoundCueType.NONE
       }
     }

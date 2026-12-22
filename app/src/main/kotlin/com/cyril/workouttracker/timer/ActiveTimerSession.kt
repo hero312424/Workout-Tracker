@@ -17,6 +17,15 @@ sealed interface ActiveTimerUiState {
       is Wod -> !isCompleted
     }
 
+  val origin: LinkedTimerOrigin?
+    get() = when (this) {
+      Idle -> null
+      is Dense -> linkedOrigin
+      is Failure -> linkedOrigin
+      is NormalRest -> linkedOrigin
+      is Wod -> linkedOrigin
+    }
+
   fun withFullScreenOpen(open: Boolean): ActiveTimerUiState = when (this) {
     Idle -> Idle
     is Dense -> copy(isFullScreenOpen = open)
@@ -31,17 +40,30 @@ sealed interface ActiveTimerUiState {
     override val isCompleted = false
   }
 
-  data class Dense(val snapshot: DenseBarSnapshot, override val isFullScreenOpen: Boolean) : ActiveTimerUiState {
+  data class Dense(
+    val snapshot: DenseBarSnapshot,
+    override val isFullScreenOpen: Boolean,
+    val linkedOrigin: LinkedTimerOrigin? = null
+  ) : ActiveTimerUiState {
     override val isRunning: Boolean get() = snapshot.isVisible && snapshot.isRunning && !snapshot.isCompleted
     override val isCompleted: Boolean get() = snapshot.isCompleted
   }
 
-  data class Failure(val snapshot: FailureSetBarSnapshot, override val isFullScreenOpen: Boolean) : ActiveTimerUiState {
+  data class Failure(
+    val snapshot: FailureSetBarSnapshot,
+    override val isFullScreenOpen: Boolean,
+    val linkedOrigin: LinkedTimerOrigin? = null
+  ) : ActiveTimerUiState {
     override val isRunning: Boolean get() = snapshot.isVisible && snapshot.isRunning && !snapshot.isCompleted
     override val isCompleted: Boolean get() = snapshot.isCompleted
   }
 
-  data class NormalRest(val snapshot: RestBarSnapshot, override val isFullScreenOpen: Boolean) : ActiveTimerUiState {
+  data class NormalRest(
+    val snapshot: RestBarSnapshot,
+    override val isFullScreenOpen: Boolean,
+    val linkedOrigin: LinkedTimerOrigin? = null,
+    val targetDurationSec: Int = snapshot.totalDurationSec
+  ) : ActiveTimerUiState {
     override val isRunning: Boolean get() = snapshot.isVisible && snapshot.isRunning && !snapshot.isCompleted
     override val isCompleted: Boolean get() = snapshot.isCompleted
   }
@@ -72,13 +94,14 @@ internal sealed interface RuntimeTimerSession {
 
   data class Dense(
     val exerciseName: String, val totalMinutes: Int, val prepCountdownSec: Int,
-    val accumulatedMs: Long, val lastStartRealtimeMs: Long, val prevTickElapsedMs: Long
+    val accumulatedMs: Long, val lastStartRealtimeMs: Long, val prevTickElapsedMs: Long,
+    val intervalSec: Int = 60, val linkedOrigin: LinkedTimerOrigin? = null
   ) : RuntimeTimerSession {
-    private fun compute(elapsedMs: Long, running: Boolean) = DenseBarSnapshot.compute(exerciseName, elapsedMs, totalMinutes, running, prepCountdownSec)
+    private fun compute(elapsedMs: Long, running: Boolean) = DenseBarSnapshot.compute(exerciseName, elapsedMs, totalMinutes, running, prepCountdownSec, intervalSec)
     override fun tick(current: ActiveTimerUiState, nowMs: Long): TimerStepResult? {
       if (current !is ActiveTimerUiState.Dense || current.isCompleted) return null
       val nowElapsed = accumulatedMs + elapsedSince(lastStartRealtimeMs, nowMs)
-      val cue = DenseBarSnapshot.cueForSecondTransition(prevTickElapsedMs, nowElapsed, totalMinutes, prepCountdownSec)
+      val cue = DenseBarSnapshot.cueForSecondTransition(prevTickElapsedMs, nowElapsed, totalMinutes, prepCountdownSec, intervalSec)
       return TimerStepResult(copy(prevTickElapsedMs = nowElapsed), current.copy(snapshot = compute(nowElapsed, true)), cue)
     }
     override fun togglePause(current: ActiveTimerUiState, nowMs: Long): TimerStepResult? {
@@ -87,18 +110,22 @@ internal sealed interface RuntimeTimerSession {
       val acc = accumulatedMs + elapsedSince(lastStartRealtimeMs, nowMs)
       return TimerStepResult(copy(accumulatedMs = acc, prevTickElapsedMs = acc), current.copy(snapshot = compute(acc, false)))
     }
-    fun reset(nowMs: Long) = start(exerciseName, totalMinutes, prepCountdownSec, nowMs)
+    fun reset(nowMs: Long) = start(exerciseName, totalMinutes, prepCountdownSec, nowMs, intervalSec, linkedOrigin)
     companion object {
-      fun start(exerciseName: String, totalMinutes: Int, prepCountdownSec: Int, nowMs: Long): TimerStepResult {
-        val s = Dense(exerciseName, totalMinutes.coerceAtLeast(1), prepCountdownSec.coerceAtLeast(0), 0L, nowMs, 0L)
-        return TimerStepResult(s, ActiveTimerUiState.Dense(s.compute(0L, true), true), initialCueForPrep(s.prepCountdownSec))
+      fun start(
+        exerciseName: String, totalMinutes: Int, prepCountdownSec: Int, nowMs: Long,
+        intervalSec: Int = 60, origin: LinkedTimerOrigin? = null
+      ): TimerStepResult {
+        val s = Dense(exerciseName, totalMinutes.coerceAtLeast(1), prepCountdownSec.coerceAtLeast(0), 0L, nowMs, 0L, intervalSec.coerceAtLeast(5), origin)
+        return TimerStepResult(s, ActiveTimerUiState.Dense(s.compute(0L, true), true, origin), initialCueForPrep(s.prepCountdownSec))
       }
     }
   }
 
   data class Failure(
     val exerciseName: String, val totalSets: Int, val restDurationSec: Int, val prepCountdownSec: Int,
-    val phaseIndex: Int, val accumulatedMs: Long, val lastStartRealtimeMs: Long, val prevTickElapsedMs: Long
+    val phaseIndex: Int, val accumulatedMs: Long, val lastStartRealtimeMs: Long, val prevTickElapsedMs: Long,
+    val linkedOrigin: LinkedTimerOrigin? = null
   ) : RuntimeTimerSession {
     private fun compute(elapsedMs: Long, running: Boolean) =
       FailureSetBarSnapshot.compute(exerciseName, phaseIndex, elapsedMs, totalSets, restDurationSec, running, prepCountdownSec)
@@ -122,19 +149,23 @@ internal sealed interface RuntimeTimerSession {
       val next = copy(phaseIndex = nextPhase, accumulatedMs = 0L, lastStartRealtimeMs = nowMs, prevTickElapsedMs = 0L)
       return TimerStepResult(next, current.copy(snapshot = next.compute(0L, nextPhase < FailureSetBarSnapshot.finalPhaseIndex(totalSets))), cue)
     }
-    fun reset(nowMs: Long) = start(exerciseName, totalSets, restDurationSec, prepCountdownSec, nowMs)
+    fun reset(nowMs: Long) = start(exerciseName, totalSets, restDurationSec, prepCountdownSec, nowMs, linkedOrigin)
     companion object {
-      fun start(exerciseName: String, totalSets: Int, restDurationSec: Int, prepCountdownSec: Int, nowMs: Long): TimerStepResult {
+      fun start(
+        exerciseName: String, totalSets: Int, restDurationSec: Int, prepCountdownSec: Int, nowMs: Long,
+        origin: LinkedTimerOrigin? = null
+      ): TimerStepResult {
         val safePrep = prepCountdownSec.coerceAtLeast(0)
-        val s = Failure(exerciseName, totalSets.coerceAtLeast(1), restDurationSec.coerceAtLeast(5), safePrep, if (safePrep > 0) -1 else 0, 0L, nowMs, 0L)
-        return TimerStepResult(s, ActiveTimerUiState.Failure(s.compute(0L, true), true), initialCueForPrep(safePrep))
+        val s = Failure(exerciseName, totalSets.coerceAtLeast(1), restDurationSec.coerceAtLeast(5), safePrep, if (safePrep > 0) -1 else 0, 0L, nowMs, 0L, origin)
+        return TimerStepResult(s, ActiveTimerUiState.Failure(s.compute(0L, true), true, origin), initialCueForPrep(safePrep))
       }
     }
   }
 
   data class NormalRest(
     val exerciseName: String, val initialDurationSec: Int, val totalMs: Long, val anchorRemainingMs: Long,
-    val lastStartRealtimeMs: Long, val prevTickRemainingMs: Long, val cueState: RestBarSnapshot.Companion.RestCueState
+    val lastStartRealtimeMs: Long, val prevTickRemainingMs: Long, val cueState: RestBarSnapshot.Companion.RestCueState,
+    val linkedOrigin: LinkedTimerOrigin? = null
   ) : RuntimeTimerSession {
     private fun currentRemMs(running: Boolean, nowMs: Long) =
       if (running) (anchorRemainingMs - elapsedSince(lastStartRealtimeMs, nowMs)).coerceAtLeast(0L) else anchorRemainingMs.coerceAtLeast(0L)
@@ -155,16 +186,23 @@ internal sealed interface RuntimeTimerSession {
       if (deltaSec == 0 || (current.isCompleted && deltaSec < 0)) return null
       val adj = RestBarSnapshot.adjustRemainingMs(currentRemMs(current.isRunning, nowMs), deltaSec, current.isCompleted)
       val nextTotal = maxOf(totalMs, adj)
+      val nextTargetSec = (initialDurationSec + deltaSec).coerceIn(LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC)
       val snap = RestBarSnapshot.compute(exerciseName, nextTotal, adj, current.isRunning || (current.isCompleted && deltaSec > 0))
-      return TimerStepResult(copy(totalMs = nextTotal, anchorRemainingMs = adj, prevTickRemainingMs = adj, lastStartRealtimeMs = nowMs, cueState = cueState.resetForRemainingMs(adj)), current.copy(snapshot = snap))
+      return TimerStepResult(
+        copy(initialDurationSec = nextTargetSec, totalMs = nextTotal, anchorRemainingMs = adj, prevTickRemainingMs = adj, lastStartRealtimeMs = nowMs, cueState = cueState.resetForRemainingMs(adj)),
+        current.copy(snapshot = snap, targetDurationSec = nextTargetSec)
+      )
     }
-    fun reset(current: ActiveTimerUiState.NormalRest, nowMs: Long) = start(exerciseName, initialDurationSec, nowMs, current.isFullScreenOpen)
+    fun reset(current: ActiveTimerUiState.NormalRest, nowMs: Long) = start(exerciseName, initialDurationSec, nowMs, current.isFullScreenOpen, linkedOrigin)
     companion object {
-      fun start(exerciseName: String, durationSec: Int, nowMs: Long, isFullScreenOpen: Boolean = false): TimerStepResult {
+      fun start(
+        exerciseName: String, durationSec: Int, nowMs: Long, isFullScreenOpen: Boolean = false,
+        origin: LinkedTimerOrigin? = null
+      ): TimerStepResult {
         val safeSec = durationSec.coerceAtLeast(1)
         val total = safeSec * 1000L
-        val s = NormalRest(exerciseName, safeSec, total, total, nowMs, total, RestBarSnapshot.Companion.RestCueState())
-        return TimerStepResult(s, ActiveTimerUiState.NormalRest(RestBarSnapshot.compute(exerciseName, total, total, true), isFullScreenOpen))
+        val s = NormalRest(exerciseName, safeSec, total, total, nowMs, total, RestBarSnapshot.Companion.RestCueState(), origin)
+        return TimerStepResult(s, ActiveTimerUiState.NormalRest(RestBarSnapshot.compute(exerciseName, total, total, true), isFullScreenOpen, origin, safeSec))
       }
     }
   }

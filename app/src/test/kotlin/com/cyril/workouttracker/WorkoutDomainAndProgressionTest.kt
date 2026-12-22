@@ -23,6 +23,7 @@ import com.cyril.workouttracker.data.WorkoutSession
 import com.cyril.workouttracker.data.WorkoutTimeMode
 import com.cyril.workouttracker.data.parseDurationToSeconds
 import com.cyril.workouttracker.data.parseMinutesToSeconds
+import com.cyril.workouttracker.timer.LiveTimerAdjuster
 import java.time.LocalDate
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
@@ -684,5 +685,56 @@ class WorkoutDomainAndProgressionTest {
       mapOf("2026-11-16|A_1|FULL" to listOf(dirtySquat)), setOf("2026-11-16|A_1|FULL")
     )
     assertTrue(afterEmpty.isEmpty() && afterEmptyKeys.isEmpty())
+  }
+
+  @Test
+  fun `today-only hydration resets to template default while save-default patches TemplateItem and keeps dirty drafts`() {
+    val base = seedState()
+    val hingeA = base.templates.getValue("A_3")
+    val rdlTemplate = hingeA.items.first { it.id == "a3_rdl_stretch" }
+
+    val initialDraft = WorkoutDraftBuilder.buildDrafts(hingeA, WorkoutTimeMode.FULL, base.latestByItem)
+      .first { it.itemId == "a3_rdl_stretch" }
+    assertEquals("60", initialDraft.workSecText)
+    assertEquals("", initialDraft.intervalsText)
+
+    val editedToday = initialDraft.copy(isCompleted = true, workSecText = "90")
+    assertTrue(LiveTimerAdjuster.hasTimingDiffFromTemplate(editedToday, rdlTemplate, base.settings.normalRestSec))
+    val loggedToday = editedToday.toLoggedEntry("2026-11-19")
+    assertEquals(90, loggedToday.workSec)
+    assertNull(loggedToday.totalDurationSec)
+
+    val (afterTodayCommit, savedSession) = SessionStateReducer.commitSession(
+      base, "s_hinge_today", "2026-11-19", 30_000L, "A_3", "Hinge A", listOf(editedToday)
+    )!!
+    assertEquals(90, savedSession.entries.single().workSec)
+
+    val nextSessionDraft = WorkoutDraftBuilder.buildDrafts(
+      hingeA, WorkoutTimeMode.FULL, afterTodayCommit.latestByItem, sessions = afterTodayCommit.sessions
+    ).first { it.itemId == "a3_rdl_stretch" }
+    assertEquals("60", nextSessionDraft.workSecText)
+    assertEquals("5", nextSessionDraft.setsText)
+
+    val sixByNinety = LiveTimerAdjuster.resizeDraftSetCount(editedToday, 6)
+    assertEquals(6, sixByNinety.setLogs.size)
+    assertEquals("6", sixByNinety.setsText)
+    val patchedItem = LiveTimerAdjuster.patchTemplateItemFromDraft(rdlTemplate, sixByNinety, base.settings.normalRestSec)
+    assertEquals(rdlTemplate.id, patchedItem.id)
+    assertEquals(6, patchedItem.defaultSets)
+    assertEquals(90, patchedItem.defaultWorkSec)
+    assertFalse(LiveTimerAdjuster.hasTimingDiffFromTemplate(sixByNinety, patchedItem, base.settings.normalRestSec))
+
+    val updatedHingeA = hingeA.copy(items = hingeA.items.map { if (it.id == patchedItem.id) patchedItem else it })
+    val nextDefaultDraft = WorkoutDraftBuilder.buildDrafts(
+      updatedHingeA, WorkoutTimeMode.FULL, afterTodayCommit.latestByItem, sessions = afterTodayCommit.sessions
+    ).first { it.itemId == "a3_rdl_stretch" }
+    assertEquals("6", nextDefaultDraft.setsText)
+    assertEquals("90", nextDefaultDraft.workSecText)
+
+    val weightedSix = SetLogHelper.updateSetWeight(sixByNinety, 0, "115")
+    val resetDraft = LiveTimerAdjuster.resetDraftTimingToTemplate(weightedSix, rdlTemplate)
+    assertEquals("5", resetDraft.setsText)
+    assertEquals("60", resetDraft.workSecText)
+    assertEquals("115", resetDraft.weightText)
   }
 }
