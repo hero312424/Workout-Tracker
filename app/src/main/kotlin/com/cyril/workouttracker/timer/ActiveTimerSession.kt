@@ -70,7 +70,9 @@ sealed interface ActiveTimerUiState {
 
   data class Wod(
     val preset: TimerPreset, val snapshot: TimerRuntimeSnapshot,
-    val isStandalone: Boolean, val linkedOrigin: LinkedTimerOrigin?, override val isFullScreenOpen: Boolean
+    val isStandalone: Boolean, val linkedOrigin: LinkedTimerOrigin?, override val isFullScreenOpen: Boolean,
+    /** Cumulative elapsed sec at each `+1 Rd` tap, round-average BLE HR (0 = none) and best prior run's cumulative targets. */
+    val roundCumSec: List<Int> = emptyList(), val roundAvgHrBpm: List<Int> = emptyList(), val ghostCumSec: List<Int> = emptyList()
   ) : ActiveTimerUiState {
     override val isCompleted: Boolean get() = snapshot.isCompleted || snapshot.phaseKind == ActivePhaseKind.COMPLETE
     override val isRunning: Boolean get() = snapshot.isRunning && !isCompleted
@@ -223,10 +225,16 @@ internal sealed interface RuntimeTimerSession {
       val acc = accumulatedMs + elapsedSince(lastStartRealtimeMs, nowMs)
       return TimerStepResult(copy(accumulatedMs = acc), current.copy(snapshot = evaluate(acc, false)))
     }
-    fun incrementManualRound(current: ActiveTimerUiState.Wod, nowMs: Long): TimerStepResult {
+    /** Ignored (null) while paused or completed so no 0 s ghost splits are created. */
+    fun incrementManualRound(current: ActiveTimerUiState.Wod, nowMs: Long, takeRoundHrBpm: () -> Int = { 0 }): TimerStepResult? {
+      if (!current.isRunning) return null
       val next = copy(manualCounter = manualCounter + 1)
-      val elapsed = if (current.isRunning) accumulatedMs + elapsedSince(lastStartRealtimeMs, nowMs) else accumulatedMs
-      return TimerStepResult(next, current.copy(snapshot = next.evaluate(elapsed, current.isRunning)))
+      val elapsed = accumulatedMs + elapsedSince(lastStartRealtimeMs, nowMs)
+      val cumSec = maxOf((elapsed / 1000L).toInt(), (current.roundCumSec.lastOrNull() ?: 0) + 1)
+      return TimerStepResult(next, current.copy(
+        snapshot = next.evaluate(elapsed, true),
+        roundCumSec = current.roundCumSec + cumSec, roundAvgHrBpm = current.roundAvgHrBpm + takeRoundHrBpm()
+      ))
     }
     fun finishCurrentStageEarly(current: ActiveTimerUiState.Wod, nowMs: Long): TimerStepResult? {
       if (current.isCompleted) return null
@@ -245,9 +253,9 @@ internal sealed interface RuntimeTimerSession {
       return TimerStepResult(next, current.copy(snapshot = updated), TimerEngine.detectCueBetween(current.snapshot, updated))
     }
     companion object {
-      fun start(preset: TimerPreset, isStandalone: Boolean, origin: LinkedTimerOrigin?, nowMs: Long): TimerStepResult {
+      fun start(preset: TimerPreset, isStandalone: Boolean, origin: LinkedTimerOrigin?, nowMs: Long, ghostCumSec: List<Int> = emptyList()): TimerStepResult {
         val s = Wod(preset, 0L, nowMs, 0, emptyMap())
-        val ui = ActiveTimerUiState.Wod(preset, TimerEngine.evaluate(preset, 0L, true), isStandalone, origin, true)
+        val ui = ActiveTimerUiState.Wod(preset, TimerEngine.evaluate(preset, 0L, true), isStandalone, origin, true, ghostCumSec = ghostCumSec)
         return TimerStepResult(s, ui, initialCueForPrep(preset.prepCountdownSec))
       }
     }

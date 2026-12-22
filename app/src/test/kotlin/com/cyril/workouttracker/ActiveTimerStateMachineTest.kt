@@ -12,6 +12,8 @@ import com.cyril.workouttracker.timer.ActivePhaseKind
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.timer.LinkedTimerOrigin
 import com.cyril.workouttracker.timer.LiveTimerAdjuster
+import com.cyril.workouttracker.hr.HeartRateMonitorCoordinator
+import com.cyril.workouttracker.timer.RoundSplits
 import com.cyril.workouttracker.timer.SoundCuePlayer
 import com.cyril.workouttracker.timer.SoundCueType
 import com.cyril.workouttracker.timer.TimerEngine
@@ -168,7 +170,7 @@ class ActiveTimerStateMachineTest {
     }
 
   @Test
-  fun `incrementManualRound on paused AMRAP WOD updates counter and invokes serviceSync`() {
+  fun `incrementManualRound on paused AMRAP WOD is ignored`() {
     var syncCount = 0
     WorkoutTimerCoordinator.resetForTest(
       clock = { 10_000L },
@@ -187,8 +189,9 @@ class ActiveTimerStateMachineTest {
 
       val after = WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod
       assertFalse(after.isRunning)
-      assertEquals(1, after.snapshot.manualCounter)
-      assertEquals(syncsBefore + 1, syncCount)
+      assertEquals(0, after.snapshot.manualCounter)
+      assertTrue(after.roundCumSec.isEmpty())
+      assertEquals(syncsBefore, syncCount)
     } finally {
       WorkoutTimerCoordinator.resetForTest()
     }
@@ -541,4 +544,40 @@ class ActiveTimerStateMachineTest {
       WorkoutTimerCoordinator.resetForTest()
     }
   }
+
+  @Test
+  fun `round taps record splits and ghost delta and HR averages per round`() =
+    withCoordinatorHarness { _, advanceClock, _, _ ->
+      val ft = TimerPreset("ft1", "FT", prepCountdownSec = 0, stages = listOf(TimerStageConfig("s1", "For Time", TimerStageType.FOR_TIME, durationSec = 900)))
+      HeartRateMonitorCoordinator.resetSessionHr()
+      WorkoutTimerCoordinator.startWodPreset(null, ft, isStandalone = false, ghostCumSec = listOf(65, 130))
+      HeartRateMonitorCoordinator.recordSessionHrForTest(150, 1_000L, 190)
+      advanceClock(60_000L)
+      WorkoutTimerCoordinator.incrementManualRound()
+      HeartRateMonitorCoordinator.recordSessionHrForTest(165, 2_000L, 190)
+      advanceClock(70_000L)
+      WorkoutTimerCoordinator.incrementManualRound()
+      val st = WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod
+      assertEquals(listOf(60, 130), st.roundCumSec)
+      assertEquals(listOf(60, 70), RoundSplits.splitsFromCumulative(st.roundCumSec))
+      assertEquals(listOf(150, 165), st.roundAvgHrBpm)
+      assertEquals(0, RoundSplits.ghostDeltaSec(st.roundCumSec, st.ghostCumSec))
+      assertEquals(-5, RoundSplits.ghostDeltaSec(listOf(60), st.ghostCumSec))
+      assertEquals(10, RoundSplits.ghostDeltaSec(listOf(75), st.ghostCumSec))
+      HeartRateMonitorCoordinator.resetSessionHr()
+    }
+
+  @Test
+  fun `same-second round taps stay at least 1 s apart and no HR sensor yields zero averages`() =
+    withCoordinatorHarness { _, advanceClock, _, _ ->
+      val ft = TimerPreset("ft2", "FT", prepCountdownSec = 0, stages = listOf(TimerStageConfig("s1", "For Time", TimerStageType.FOR_TIME, durationSec = 900)))
+      HeartRateMonitorCoordinator.resetSessionHr()
+      WorkoutTimerCoordinator.startWodPreset(null, ft, isStandalone = false)
+      advanceClock(5_000L)
+      WorkoutTimerCoordinator.incrementManualRound()
+      WorkoutTimerCoordinator.incrementManualRound()
+      val st = WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod
+      assertEquals(listOf(5, 6), st.roundCumSec)
+      assertEquals(listOf(0, 0), st.roundAvgHrBpm)
+    }
 }

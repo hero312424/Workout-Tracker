@@ -55,6 +55,7 @@ import com.cyril.workouttracker.timer.DenseBarSnapshot
 import com.cyril.workouttracker.timer.FailureSetBarSnapshot
 import com.cyril.workouttracker.timer.LinkedTimerOrigin
 import com.cyril.workouttracker.timer.RestBarSnapshot
+import com.cyril.workouttracker.timer.RoundSplits
 import com.cyril.workouttracker.timer.TimerEngine
 import com.cyril.workouttracker.timer.TimerRuntimeSnapshot
 import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
@@ -142,7 +143,7 @@ private fun ActiveTimerOverlayBody(
   when (timer) {
     ActiveTimerUiState.Idle -> Unit
     is ActiveTimerUiState.Wod -> WodFullScreenContent(
-      preset = timer.preset, snap = timer.snapshot, isStandalone = timer.isStandalone, linkedOrigin = timer.linkedOrigin,
+      wod = timer, preset = timer.preset, snap = timer.snapshot, isStandalone = timer.isStandalone, linkedOrigin = timer.linkedOrigin,
       tone = tone, palette = palette,
       onMinimize = { WorkoutTimerCoordinator.minimizeFullScreenTimer() },
       onExit = { WorkoutTimerCoordinator.stopAndClearWod(context) },
@@ -198,12 +199,11 @@ private fun FullScreenTimerScaffold(
   }
 }
 
-private fun buildPrefillWithOrigin(
-  preset: TimerPreset,
-  snap: TimerRuntimeSnapshot,
-  origin: LinkedTimerOrigin?
-): DraftEntryInput {
-  val base = TimerEngine.buildLogDraftFromRun(preset, snap)
+private fun buildPrefillWithOrigin(wod: ActiveTimerUiState.Wod, origin: LinkedTimerOrigin?): DraftEntryInput {
+  val base = TimerEngine.buildLogDraftFromRun(wod.preset, wod.snapshot).copy(
+    roundSplitsSec = RoundSplits.splitsFromCumulative(wod.roundCumSec),
+    roundAvgHrBpm = wod.roundAvgHrBpm.takeIf { hr -> hr.any { it > 0 } }.orEmpty()
+  )
   if (origin == null) return base
   return base.copy(
     exerciseName = origin.exerciseName,
@@ -215,6 +215,7 @@ private fun buildPrefillWithOrigin(
 
 @Composable
 private fun WodFullScreenContent(
+  wod: ActiveTimerUiState.Wod,
   preset: TimerPreset,
   snap: TimerRuntimeSnapshot,
   isStandalone: Boolean,
@@ -258,7 +259,7 @@ private fun WodFullScreenContent(
     },
     actions = {
       WodFullScreenActions(
-        preset, snap, isManualRoundStage, isStandalone, linkedOrigin, palette,
+        wod, preset, snap, isManualRoundStage, isStandalone, linkedOrigin, palette,
         onExit, onIncrementRound, onTogglePause, onFinishStageEarly, onTransformStage, onOpenLogSheet
       )
     }
@@ -267,6 +268,7 @@ private fun WodFullScreenContent(
 
 @Composable
 private fun WodFullScreenActions(
+  wod: ActiveTimerUiState.Wod,
   preset: TimerPreset,
   snap: TimerRuntimeSnapshot,
   isManualRoundStage: Boolean,
@@ -291,6 +293,7 @@ private fun WodFullScreenActions(
         )
       }
     }
+    if (!snap.isCompleted) GhostPaceText(wod, palette, Modifier.align(Alignment.CenterHorizontally))
     if (!snap.isCompleted && isManualRoundStage) {
       FilledTonalButton(
         onClick = onIncrementRound, colors = tonalTimerButtonColors(palette),
@@ -307,11 +310,11 @@ private fun WodFullScreenActions(
         FullScreenDualActionRow(if (snap.isRunning) "Pause" else tr("Resume", "Weiter"), onTogglePause, advanceLabel, onFinishStageEarly, palette)
       }
       isStandalone -> FullScreenDoneButton(tr("Log Session (Power / Notes / + = −)", "Einheit speichern (Leistung / Notizen / + = −)"), palette) {
-        onOpenLogSheet(preset.name, buildPrefillWithOrigin(preset, snap, null))
+        onOpenLogSheet(preset.name, buildPrefillWithOrigin(wod, null))
       }
       linkedOrigin != null -> {
         FullScreenDoneButton(tr("Apply to Workout (Power / Notes / + = −)", "Ins Workout übernehmen (Leistung / Notizen / + = −)"), palette) {
-          onOpenLogSheet(linkedOrigin.exerciseName, buildPrefillWithOrigin(preset, snap, linkedOrigin))
+          onOpenLogSheet(linkedOrigin.exerciseName, buildPrefillWithOrigin(wod, linkedOrigin))
         }
         TextButton(onClick = onExit, colors = textTimerButtonColors(palette), modifier = Modifier.align(Alignment.CenterHorizontally)) {
           Text(tr("Done — Return to Workout", "Fertig — Zurück zum Workout"))
@@ -323,7 +326,7 @@ private fun WodFullScreenActions(
       TextButton(
         onClick = {
           if (snap.isRunning) onTogglePause()
-          onOpenLogSheet(linkedOrigin?.exerciseName ?: preset.name, buildPrefillWithOrigin(preset, snap, linkedOrigin))
+          onOpenLogSheet(linkedOrigin?.exerciseName ?: preset.name, buildPrefillWithOrigin(wod, linkedOrigin))
         },
         colors = textTimerButtonColors(palette),
         modifier = Modifier.align(Alignment.CenterHorizontally)

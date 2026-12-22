@@ -367,4 +367,17 @@ class VaultTombstoneAndPullMergeTest {
     val populated = seedState()
     assertEquals(populated.templates, hydrateLoadedOrSeedState(populated).templates)
   }
+
+  @Test
+  fun `wtenc round-trip preserves round splits and legacy json decodes with empty lists`() {
+    val entry = com.cyril.workouttracker.data.LoggedEntry("w1", "Fran", kind = com.cyril.workouttracker.data.BlockKind.WOD, roundSplitsSec = listOf(72, 78), roundAvgHrBpm = listOf(152, 161))
+    val state = PersistedAppState(sessions = listOf(com.cyril.workouttracker.data.WorkoutSession("s1", "2026-11-20", 1L, title = "T", entries = listOf(entry))))
+    val back = VaultCrypto.decryptState(VaultCrypto.encryptState(state, "splits-vault-key!"), "splits-vault-key!").sessions.single().entries.single()
+    assertEquals(listOf(72, 78), back.roundSplitsSec)
+    assertEquals(listOf(152, 161), back.roundAvgHrBpm)
+    val legacy = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+      .decodeFromString<com.cyril.workouttracker.data.LoggedEntry>("""{"itemId":"w1","exerciseName":"Fran","unknownFutureField":1}""")
+    assertEquals(emptyList<Int>(), legacy.roundSplitsSec)
+    assertEquals(emptyList<Int>(), legacy.roundAvgHrBpm)
+  }
 }

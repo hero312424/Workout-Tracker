@@ -525,7 +525,9 @@ object TimerEngine {
         difficultyNote = editedDraft.difficultyNote,
         progressionSignal = editedDraft.progressionSignal,
         wodConfig = targetDraft.wodConfig ?: editedDraft.wodConfig,
-        wodCompletedRoundsText = editedDraft.wodCompletedRoundsText.ifBlank { targetDraft.wodCompletedRoundsText }
+        wodCompletedRoundsText = editedDraft.wodCompletedRoundsText.ifBlank { targetDraft.wodCompletedRoundsText },
+        roundSplitsSec = editedDraft.roundSplitsSec,
+        roundAvgHrBpm = editedDraft.roundAvgHrBpm
       )
     }
     return targetDraft.copy(

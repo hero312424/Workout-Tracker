@@ -174,6 +174,8 @@ class HeartRateSessionAccumulator {
   private var peakHrBpm = 0
   private var lastTimestampMs: Long? = null
   private var remainderMs = 0L
+  private var roundSum = 0L
+  private var roundCount = 0
   private val zoneSeconds = IntArray(HeartRateSessionSummary.ZONE_COUNT)
 
   fun record(bpm: Int, timestampMs: Long, maxHrBpm: Int) {
@@ -197,6 +199,8 @@ class HeartRateSessionAccumulator {
     lastTimestampMs = if (prevTs == null) timestampMs else maxOf(prevTs, timestampMs)
     sampleCount += 1
     hrSum += bpm.toLong()
+    roundSum += bpm
+    roundCount += 1
     if (bpm > peakHrBpm) peakHrBpm = bpm
     if (dtSec > 0) {
       val zoneIndex = when (HeartRateZoneCalculator.classify(bpm, maxHrBpm)) {
@@ -220,7 +224,17 @@ class HeartRateSessionAccumulator {
     )
   }
 
+  /** Average bpm since the previous call (or reset); 0 when no sample arrived. Starts a new round window. */
+  fun takeRoundAvg(): Int {
+    val avg = if (roundCount == 0) 0 else (roundSum / roundCount.toDouble()).roundToInt()
+    roundSum = 0L
+    roundCount = 0
+    return avg
+  }
+
   fun reset() {
+    roundSum = 0L
+    roundCount = 0
     sampleCount = 0
     hrSum = 0L
     peakHrBpm = 0

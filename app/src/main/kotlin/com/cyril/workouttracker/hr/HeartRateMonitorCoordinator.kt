@@ -100,6 +100,8 @@ object HeartRateMonitorCoordinator {
 
   fun snapshotSessionHr(): HeartRateSessionSummary? = synchronized(lock) { sessionAccumulator.snapshot() }
 
+  fun takeRoundAvgHr(): Int = synchronized(lock) { sessionAccumulator.takeRoundAvg() }
+
   fun resetSessionHr() {
     synchronized(lock) { sessionAccumulator.reset() }
   }

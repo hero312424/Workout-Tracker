@@ -29,6 +29,7 @@ import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.timer.LinkedTimerOrigin
 import com.cyril.workouttracker.timer.LiveTimerAdjuster
+import com.cyril.workouttracker.timer.RoundSplits
 import com.cyril.workouttracker.timer.TimerEngine
 import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
 import java.time.LocalDate
@@ -434,7 +435,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
       initialDifficultyNote = item.difficultyNote,
       initialSignal = if (item.progressionSignal == ProgressionSignal.NONE) ProgressionSignal.EQUAL else item.progressionSignal
     )
-    WorkoutTimerCoordinator.startWodPreset(context, TimerEngine.buildPresetFromWodDraft(item), isStandalone = false, origin = origin)
+    val ghost = RoundSplits.bestGhostCumulativeSec(appState.value.sessions, item.exerciseName, item.wodConfig?.format)
+    WorkoutTimerCoordinator.startWodPreset(context, TimerEngine.buildPresetFromWodDraft(item), isStandalone = false, origin = origin, ghostCumSec = ghost)
   }
 
   fun applyLinkedTimerResult(origin: LinkedTimerOrigin, finalDraft: DraftEntryInput) {

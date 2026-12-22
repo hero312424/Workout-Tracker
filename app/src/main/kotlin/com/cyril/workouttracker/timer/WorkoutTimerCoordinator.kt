@@ -312,10 +312,12 @@ object WorkoutTimerCoordinator {
     context: Context?,
     preset: TimerPreset,
     isStandalone: Boolean = true,
-    origin: LinkedTimerOrigin? = null
+    origin: LinkedTimerOrigin? = null,
+    ghostCumSec: List<Int> = emptyList()
   ) {
     if (isStandalone) HeartRateMonitorCoordinator.resetSessionHr()
-    startSession(context, RuntimeTimerSession.Wod.start(preset, isStandalone, origin, realtimeClock()))
+    HeartRateMonitorCoordinator.takeRoundAvgHr()
+    startSession(context, RuntimeTimerSession.Wod.start(preset, isStandalone, origin, realtimeClock(), ghostCumSec))
   }
 
   fun updateWodActiveStage(
@@ -334,7 +336,7 @@ object WorkoutTimerCoordinator {
   fun incrementManualRound() {
     val state = _timerState.value as? ActiveTimerUiState.Wod ?: return
     val session = runtimeSession as? RuntimeTimerSession.Wod ?: return
-    val step = session.incrementManualRound(state, realtimeClock())
+    val step = session.incrementManualRound(state, realtimeClock(), HeartRateMonitorCoordinator::takeRoundAvgHr) ?: return
     applyMutation(appContext, step)
   }
 

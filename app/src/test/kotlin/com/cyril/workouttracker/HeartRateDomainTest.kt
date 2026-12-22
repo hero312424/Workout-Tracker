@@ -351,4 +351,17 @@ class HeartRateDomainTest {
       WorkoutTimerCoordinator.resetForTest()
     }
   }
+
+  @Test
+  fun `round accumulator averages per window and returns 0 when empty or invalid`() {
+    val acc = com.cyril.workouttracker.hr.HeartRateSessionAccumulator()
+    assertEquals(0, acc.takeRoundAvg())
+    acc.record(150, 1_000L, 190); acc.record(0, 2_000L, 190); acc.record(999, 3_000L, 190)
+    assertEquals(150, acc.takeRoundAvg())
+    acc.record(160, 4_000L, 190); acc.record(170, 5_000L, 190)
+    assertEquals(165, acc.takeRoundAvg())
+    assertEquals(0, acc.takeRoundAvg())
+    acc.record(100, 6_000L, 190); acc.reset()
+    assertEquals(0, acc.takeRoundAvg())
+  }
 }

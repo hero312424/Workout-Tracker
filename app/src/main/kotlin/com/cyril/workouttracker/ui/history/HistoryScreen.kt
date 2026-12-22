@@ -52,6 +52,7 @@ import com.cyril.workouttracker.data.ExerciseProgressionSummary
 import com.cyril.workouttracker.data.ProgressionSignal
 import com.cyril.workouttracker.data.WorkoutSession
 import com.cyril.workouttracker.data.formatSecondsShort
+import com.cyril.workouttracker.timer.RoundSplits
 import com.cyril.workouttracker.hr.HrZone
 import com.cyril.workouttracker.i18n.LocalAppLanguage
 import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
@@ -232,6 +233,7 @@ private fun SessionHistoryCard(
             TonalSignalBadge(signal = entry.progressionSignal)
           }
         }
+        RoundSplits.historyLine(entry)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant) }
       }
     }
   }

@@ -116,7 +116,9 @@ data class LoggedEntry(
   val progressionSignal: ProgressionSignal = ProgressionSignal.NONE,
   val loggedDateIso: String = "",
   val wodConfig: WodConfig? = null,
-  val wodCompletedRounds: Int? = null
+  val wodCompletedRounds: Int? = null,
+  val roundSplitsSec: List<Int> = emptyList(),
+  val roundAvgHrBpm: List<Int> = emptyList()
 ) {
   fun toDraftEntryInput(): DraftEntryInput {
     val durationMin = totalDurationSec?.let(::formatSecondsToMinutesText).orEmpty()
@@ -137,7 +139,9 @@ data class LoggedEntry(
       difficultyNote = difficultyNote,
       progressionSignal = progressionSignal,
       wodConfig = wodConfig,
-      wodCompletedRoundsText = wodCompletedRounds?.toString().orEmpty()
+      wodCompletedRoundsText = wodCompletedRounds?.toString().orEmpty(),
+      roundSplitsSec = roundSplitsSec,
+      roundAvgHrBpm = roundAvgHrBpm
     )
   }
 }
@@ -167,7 +171,9 @@ data class DraftEntryInput(
   val progressionSignal: ProgressionSignal = ProgressionSignal.NONE,
   val setLogs: List<SetLogInput> = emptyList(),
   val wodConfig: WodConfig? = null,
-  val wodCompletedRoundsText: String = ""
+  val wodCompletedRoundsText: String = "",
+  val roundSplitsSec: List<Int> = emptyList(),
+  val roundAvgHrBpm: List<Int> = emptyList()
 ) {
   fun toLoggedEntry(dateIso: String): LoggedEntry {
     val workSec = parseDurationToSeconds(workSecText)
@@ -214,7 +220,9 @@ data class DraftEntryInput(
       wodConfig = if (kind == BlockKind.WOD) (wodConfig ?: WodConfig()).sanitized() else null,
       wodCompletedRounds = if (kind == BlockKind.WOD) {
         wodCompletedRoundsText.trim().toIntOrNull()?.takeIf { it > 0 }
-      } else null
+      } else null,
+      roundSplitsSec = roundSplitsSec,
+      roundAvgHrBpm = roundAvgHrBpm
     )
   }
 }
