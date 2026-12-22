@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import com.cyril.workouttracker.data.TimerPreset
 import com.cyril.workouttracker.hr.HeartRateMonitorCoordinator
+import com.cyril.workouttracker.i18n.AppLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +31,15 @@ object WorkoutTimerCoordinator {
   private var tickJob: Job? = null
   private var appContext: Context? = null
   private var soundPlayer: SoundCuePlayer? = null
+  @Volatile private var _currentLanguage: AppLanguage = AppLanguage.EN
+
+  val currentLanguage: AppLanguage get() = _currentLanguage
+
+  fun updateLanguage(lang: AppLanguage) {
+    if (_currentLanguage == lang) return
+    _currentLanguage = lang
+    if (hasAnyActiveUncompletedTimer) syncService(appContext)
+  }
 
   private var realtimeClock: () -> Long = { SystemClock.elapsedRealtime() }
   private var playCue: (Context?, SoundCueType) -> Unit = ::playAndroidCue
@@ -131,6 +141,7 @@ object WorkoutTimerCoordinator {
     tickJob = null
     runtimeSession = null
     appContext = null
+    _currentLanguage = AppLanguage.EN
     _timerState.value = ActiveTimerUiState.Idle
     realtimeClock = clock
     playCue = cueSink

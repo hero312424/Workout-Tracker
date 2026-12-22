@@ -35,12 +35,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cyril.workouttracker.data.BlockKind
 import com.cyril.workouttracker.data.ExerciseHistoryEntry
 import com.cyril.workouttracker.data.ExerciseProgressionPoint
 import com.cyril.workouttracker.data.ExerciseProgressionSummary
 import com.cyril.workouttracker.data.ProgressionMetricKind
 import com.cyril.workouttracker.data.ProgressionSignal
+import com.cyril.workouttracker.i18n.LocalAppLanguage
+import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
+import com.cyril.workouttracker.i18n.progressionLabel
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.ui.train.TonalSignalBadge
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,13 +53,7 @@ fun ExerciseProgressionSheet(
   onDismiss: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
-  val kindLabel = when (summary.kind) {
-    BlockKind.STRENGTH -> "Strength"
-    BlockKind.INTERVAL -> "Interval / Cardio"
-    BlockKind.PLYO -> "Plyo"
-    BlockKind.SKILL_PREP -> "Skill / Mobility"
-    BlockKind.WOD -> "CrossFit WOD"
-  }
+  val kindLabel = summary.kind.progressionLabel(LocalAppLanguage.current)
 
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = cs.surfaceContainerLow) {
     Column(
@@ -77,13 +74,13 @@ fun ExerciseProgressionSheet(
             overflow = TextOverflow.Ellipsis
           )
           Text(
-            text = "$kindLabel  •  ${summary.count} logged session(s)",
+            text = "$kindLabel  •  ${summary.count} ${tr("logged session(s)", "gespeicherte Einheit(en)")}",
             style = MaterialTheme.typography.bodySmall,
             color = cs.onSurfaceVariant
           )
         }
         TextButton(onClick = onDismiss, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
-          Text("Close", fontWeight = FontWeight.SemiBold)
+          Text(tr("Close", "Schließen"), fontWeight = FontWeight.SemiBold)
         }
       }
 
@@ -92,7 +89,7 @@ fun ExerciseProgressionSheet(
       } else {
         ExerciseProgressionSparklineCard(summary = summary, showHeaderTitle = false)
         Text(
-          text = "Past Logged Entries",
+          text = tr("Past Logged Entries", "Bisherige Einträge"),
           style = MaterialTheme.typography.labelLarge,
           color = cs.primary,
           modifier = Modifier.padding(top = 2.dp)
@@ -119,9 +116,12 @@ private fun EmptyProgressionCard() {
   val cs = MaterialTheme.colorScheme
   Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Text("No logged history yet", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+      Text(tr("No logged history yet", "Noch kein Verlauf vorhanden"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
       Text(
-        text = "Complete and save this movement in Train to plot progression and review past sets here.",
+        text = tr(
+          "Complete and save this movement in Train to plot progression and review past sets here.",
+          "Schließe diese Übung unter Training ab und speichere sie, um hier die Progression zu sehen."
+        ),
         style = MaterialTheme.typography.bodySmall,
         color = cs.onSurfaceVariant
       )
@@ -141,9 +141,9 @@ fun ExerciseProgressionSparklineCard(
     Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       SparklineHeaderRow(summary = summary, showHeaderTitle = showHeaderTitle)
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SparklineStatPill("Latest", summary.latestMetricLabel, Modifier.weight(1f))
-        SparklineStatPill("Best", summary.bestMetricLabel, Modifier.weight(1f))
-        SparklineStatPill("Span", summary.dateSpanLabel.ifBlank { "—" }, Modifier.weight(1.2f))
+        SparklineStatPill(tr("Latest", "Letzter"), summary.latestMetricLabel, Modifier.weight(1f))
+        SparklineStatPill(tr("Best", "Bester"), summary.bestMetricLabel, Modifier.weight(1f))
+        SparklineStatPill(tr("Span", "Zeitraum"), summary.dateSpanLabel.ifBlank { "—" }, Modifier.weight(1.2f))
       }
       if (summary.points.isNotEmpty() && summary.metricKind != ProgressionMetricKind.SESSION_COUNT) {
         ProgressionSparklineCanvas(points = summary.points)
@@ -151,9 +151,9 @@ fun ExerciseProgressionSparklineCard(
         Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
           Text(
             text = if (summary.points.isEmpty()) {
-              "No numeric trend values recorded yet."
+              tr("No numeric trend values recorded yet.", "Noch keine numerischen Trendwerte erfasst.")
             } else {
-              "Logged ${summary.count} session(s) across ${summary.dateSpanLabel}."
+              tr("Logged ${summary.count} session(s) across ${summary.dateSpanLabel}.", "${summary.count} Einheit(en) im Zeitraum ${summary.dateSpanLabel} gespeichert.")
             },
             style = MaterialTheme.typography.bodySmall,
             color = cs.onSurfaceVariant,
@@ -195,7 +195,7 @@ private fun SparklineHeaderRow(summary: ExerciseProgressionSummary, showHeaderTi
       }
       val subParts = buildList {
         add(summary.metricUnitLabel)
-        add("${summary.count} log(s)")
+        add("${summary.count} ${tr("log(s)", "Einträge")}")
         summary.secondarySummaryLabel?.let { add(it) }
       }
       Text(
@@ -331,7 +331,7 @@ private fun ProgressionHistoryEntryRow(item: ExerciseHistoryEntry) {
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(
-          text = "${item.dateIso}  •  ${item.sessionTitle}",
+          text = "${item.dateIso}  •  ${localizeTemplateDisplayTitle(item.sessionTitle, LocalAppLanguage.current)}",
           style = MaterialTheme.typography.labelMedium,
           color = cs.onSurfaceVariant,
           maxLines = 1,

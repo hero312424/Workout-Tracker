@@ -42,6 +42,8 @@ import com.cyril.workouttracker.data.WodMovement
 import com.cyril.workouttracker.data.formatSecondsToMinutesText
 import com.cyril.workouttracker.data.parseDurationToSeconds
 import com.cyril.workouttracker.data.parseMinutesToSeconds
+import com.cyril.workouttracker.i18n.LocalAppLanguage
+import com.cyril.workouttracker.i18n.tr
 import java.util.UUID
 
 @Composable
@@ -66,7 +68,7 @@ internal fun WodDraftExpandedFields(
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     if (wod.format == WodFormat.AMRAP || wod.format == WodFormat.ROUNDS || draft.wodCompletedRoundsText.isNotBlank()) {
       CompactField(
-        label = "Rounds Done",
+        label = tr("Rounds Done", "Runden erledigt"),
         value = draft.wodCompletedRoundsText,
         keyboardType = KeyboardType.Number,
         onValueChange = { v -> applyEdit { it.copy(wodCompletedRoundsText = v) } },
@@ -74,14 +76,14 @@ internal fun WodDraftExpandedFields(
       )
     }
     CompactField(
-      label = "Time (mins)",
+      label = tr("Time (mins)", "Zeit (Min.)"),
       value = draft.durationMinText,
       keyboardType = KeyboardType.Decimal,
       onValueChange = { v -> applyEdit { it.copy(durationMinText = v) } },
       modifier = Modifier.weight(0.9f)
     )
     CompactField(
-      label = "Notes",
+      label = tr("Notes", "Notizen"),
       value = draft.difficultyNote,
       keyboardType = KeyboardType.Text,
       onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
@@ -97,6 +99,7 @@ internal fun WodConfigEditor(
   onChange: (WodConfig) -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
+  val lang = LocalAppLanguage.current
   var showAddMovement by remember { mutableStateOf(false) }
 
   Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -108,7 +111,7 @@ internal fun WodConfigEditor(
         FilterChip(
           selected = wodConfig.format == fmt,
           onClick = { onChange(wodConfig.copy(format = fmt)) },
-          label = { Text(fmt.chipLabel(), fontSize = 11.sp) },
+          label = { Text(fmt.chipLabel(lang), fontSize = 11.sp) },
           shape = CircleShape
         )
       }
@@ -122,7 +125,7 @@ internal fun WodConfigEditor(
       horizontalArrangement = Arrangement.SpaceBetween
     ) {
       Text(
-        text = "Movements (${wodConfig.movements.size})",
+        text = "${tr("Movements", "Übungen")} (${wodConfig.movements.size})",
         style = MaterialTheme.typography.labelMedium,
         color = cs.onSurfaceVariant
       )
@@ -132,7 +135,7 @@ internal fun WodConfigEditor(
         modifier = Modifier.height(28.dp),
         shape = CircleShape
       ) {
-        Text(if (showAddMovement) "Hide Picker" else "+ Movement", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (showAddMovement) tr("Hide Picker", "Auswahl schließen") else tr("+ Movement", "+ Übung"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
       }
     }
 
@@ -214,6 +217,7 @@ private fun WodFormatTimingFields(wodConfig: WodConfig, onChange: (WodConfig) ->
     }
   }
 
+  val lang = LocalAppLanguage.current
   when (wodConfig.format) {
     WodFormat.EMOM -> {
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -221,38 +225,38 @@ private fun WodFormatTimingFields(wodConfig: WodConfig, onChange: (WodConfig) ->
           FilterChip(
             selected = wodConfig.emomMode == mode,
             onClick = { onChange(wodConfig.copy(emomMode = mode)) },
-            label = { Text(mode.chipLabel(), fontSize = 11.sp) },
+            label = { Text(mode.chipLabel(lang), fontSize = 11.sp) },
             shape = CircleShape
           )
         }
       }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompactField("Rounds", roundsText, KeyboardType.Number, { v ->
+        CompactField(tr("Rounds", "Runden"), roundsText, KeyboardType.Number, { v ->
           roundsText = v
           v.toIntOrNull()?.coerceAtLeast(1)?.let { onChange(wodConfig.copy(rounds = it)) }
         }, Modifier.weight(1f))
-        CompactField("Every (s / m:ss)", intervalText, KeyboardType.Text, { v ->
+        CompactField(tr("Every (s / m:ss)", "Alle (s / m:ss)"), intervalText, KeyboardType.Text, { v ->
           intervalText = v
           parseDurationToSeconds(v)?.coerceAtLeast(5)?.let { onChange(wodConfig.copy(intervalSec = it)) }
         }, Modifier.weight(1f))
       }
     }
     WodFormat.FOR_TIME -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      CompactField("Rounds", roundsText, KeyboardType.Number, { v ->
+      CompactField(tr("Rounds", "Runden"), roundsText, KeyboardType.Number, { v ->
         roundsText = v
         v.toIntOrNull()?.coerceAtLeast(1)?.let { onChange(wodConfig.copy(rounds = it)) }
       }, Modifier.weight(1f))
-      CompactField("Cap (min, 0=none)", capMinText, KeyboardType.Decimal, { v ->
+      CompactField(tr("Cap (min, 0=none)", "Limit (Min., 0=ohne)"), capMinText, KeyboardType.Decimal, { v ->
         capMinText = v
         val sec = parseMinutesToSeconds(v) ?: 0
         onChange(wodConfig.copy(timeCapSec = sec.coerceAtLeast(0)))
       }, Modifier.weight(1f))
     }
-    WodFormat.ROUNDS -> CompactField("Target Rounds", roundsText, KeyboardType.Number, { v ->
+    WodFormat.ROUNDS -> CompactField(tr("Target Rounds", "Ziel-Runden"), roundsText, KeyboardType.Number, { v ->
       roundsText = v
       v.toIntOrNull()?.coerceAtLeast(1)?.let { onChange(wodConfig.copy(rounds = it)) }
     }, Modifier.fillMaxWidth())
-    WodFormat.AMRAP -> CompactField("Duration (mins)", durMinText, KeyboardType.Decimal, { v ->
+    WodFormat.AMRAP -> CompactField(tr("Duration (mins)", "Dauer (Min.)"), durMinText, KeyboardType.Decimal, { v ->
       durMinText = v
       parseMinutesToSeconds(v)?.coerceAtLeast(30)?.let { onChange(wodConfig.copy(durationSec = it)) }
     }, Modifier.fillMaxWidth())
@@ -277,10 +281,10 @@ private fun WodAddMovementPickerCard(
         query = query,
         onQueryChange = { query = it },
         onSelect = { query = it.displayName },
-        label = "Search or pick movement"
+        label = tr("Search or pick movement", "Übung suchen oder wählen")
       )
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        CompactField("Reps", reps, KeyboardType.Text, { reps = it }, Modifier.weight(0.9f))
+        CompactField(tr("Reps", "Wdh."), reps, KeyboardType.Text, { reps = it }, Modifier.weight(0.9f))
         CompactField("kg", weight, KeyboardType.Decimal, { weight = it }, Modifier.weight(0.9f))
         FilledTonalButton(
           onClick = {
@@ -300,7 +304,7 @@ private fun WodAddMovementPickerCard(
           },
           enabled = query.isNotBlank(),
           shape = CircleShape
-        ) { Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+        ) { Text(tr("Add", "Hinzufügen"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
       }
     }
   }
@@ -354,14 +358,14 @@ private fun WodMovementRow(
         }
         Column(modifier = Modifier.weight(1.3f)) {
           Text(
-            text = movement.exerciseName.ifBlank { "Movement" },
+            text = movement.exerciseName.ifBlank { tr("Movement", "Übung") },
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
           )
         }
-        CompactField("Reps", movement.reps, KeyboardType.Text, { onUpdate(movement.copy(reps = it)) }, Modifier.weight(0.75f))
+        CompactField(tr("Reps", "Wdh."), movement.reps, KeyboardType.Text, { onUpdate(movement.copy(reps = it)) }, Modifier.weight(0.75f))
         CompactField("kg", movement.weightKg, KeyboardType.Decimal, { onUpdate(movement.copy(weightKg = it)) }, Modifier.weight(0.75f))
         TextButton(onClick = onDelete, contentPadding = PaddingValues(0.dp), modifier = Modifier.height(28.dp)) {
           Text("✕", fontSize = 11.sp, color = cs.error)

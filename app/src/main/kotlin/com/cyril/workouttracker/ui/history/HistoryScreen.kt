@@ -53,6 +53,9 @@ import com.cyril.workouttracker.data.ProgressionSignal
 import com.cyril.workouttracker.data.WorkoutSession
 import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.hr.HrZone
+import com.cyril.workouttracker.i18n.LocalAppLanguage
+import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.ui.theme.AppIcons
 import com.cyril.workouttracker.ui.train.DraftEntryFieldsEditor
 import com.cyril.workouttracker.ui.train.TonalSignalBadge
@@ -61,6 +64,7 @@ import com.cyril.workouttracker.ui.train.TonalSignalBadge
 @Composable
 fun HistoryScreen(viewModel: AppViewModel) {
   val cs = MaterialTheme.colorScheme
+  val lang = LocalAppLanguage.current
   val appState by viewModel.appState.collectAsState()
   var searchQuery by remember { mutableStateOf("") }
   var editingSession by remember { mutableStateOf<WorkoutSession?>(null) }
@@ -69,10 +73,11 @@ fun HistoryScreen(viewModel: AppViewModel) {
   val matchedProgression = remember(appState.sessions, searchQuery) {
     ExerciseProgressionAnalyzer.analyzeForSearchQuery(appState.sessions, searchQuery)
   }
-  val filteredSessions = remember(appState.sessions, searchQuery) {
+  val filteredSessions = remember(appState.sessions, searchQuery, lang) {
     val q = searchQuery.trim()
     if (q.isEmpty()) appState.sessions else appState.sessions.filter { session ->
       session.title.contains(q, ignoreCase = true) ||
+        localizeTemplateDisplayTitle(session.title, lang).contains(q, ignoreCase = true) ||
         session.entries.any { entry ->
           entry.exerciseName.contains(q, ignoreCase = true) ||
             entry.difficultyNote.contains(q, ignoreCase = true) ||
@@ -90,7 +95,7 @@ fun HistoryScreen(viewModel: AppViewModel) {
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        label = { Text("Search exercise history (e.g. Squat, Intervals)") },
+        label = { Text(tr("Search exercise history (e.g. Squat, Intervals)", "Verlauf durchsuchen (z. B. Squat, Intervalle)")) },
         singleLine = true,
         shape = CircleShape,
         modifier = Modifier.fillMaxWidth()
@@ -146,7 +151,7 @@ private fun EmptyHistoryCard(searchQuery: String, hasBaselines: Boolean) {
   Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
       Text(
-        text = if (searchQuery.isBlank()) "No logged workouts yet" else "No matches for \"$searchQuery\"",
+        text = if (searchQuery.isBlank()) tr("No logged workouts yet", "Noch keine gespeicherten Workouts") else tr("No matches for \"$searchQuery\"", "Keine Treffer für „$searchQuery“"),
         style = MaterialTheme.typography.titleSmall,
         color = cs.onSurfaceVariant
       )
@@ -154,9 +159,9 @@ private fun EmptyHistoryCard(searchQuery: String, hasBaselines: Boolean) {
         Spacer(modifier = Modifier.height(4.dp))
         Text(
           text = if (hasBaselines) {
-            "Your Week A & Week B baselines are active in Train."
+            tr("Your Week A & Week B baselines are active in Train.", "Deine Woche-A- & Woche-B-Basiswerte sind unter Training aktiv.")
           } else {
-            "Complete a workout in Train or link an encrypted .wtenc vault in Settings."
+            tr("Complete a workout in Train or link an encrypted .wtenc vault in Settings.", "Schließe ein Workout unter Training ab oder verknüpfe einen verschlüsselten .wtenc-Tresor in den Einstellungen.")
           },
           style = MaterialTheme.typography.bodySmall,
           color = cs.onSurfaceVariant
@@ -183,9 +188,9 @@ private fun SessionHistoryCard(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Column(modifier = Modifier.weight(1f)) {
-          Text(session.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+          Text(localizeTemplateDisplayTitle(session.title, LocalAppLanguage.current), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
           Text(
-            text = "${session.dateIso}  •  ${session.entries.size} movement(s)",
+            text = "${session.dateIso}  •  ${session.entries.size} ${tr("movement(s)", "Übung(en)")}",
             style = MaterialTheme.typography.bodySmall,
             color = cs.onSurfaceVariant
           )
@@ -193,16 +198,16 @@ private fun SessionHistoryCard(
         if (!confirmDelete) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
-              Text("Edit", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+              Text(tr("Edit", "Bearbeiten"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
             TextButton(onClick = { confirmDelete = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
-              Text("Delete", fontSize = 12.sp, color = cs.onSurfaceVariant)
+              Text(tr("Delete", "Löschen"), fontSize = 12.sp, color = cs.onSurfaceVariant)
             }
           }
         } else {
           Row {
-            TextButton(onClick = { confirmDelete = false }) { Text("Cancel", fontSize = 12.sp) }
-            TextButton(onClick = onDelete) { Text("Confirm", fontSize = 12.sp, color = cs.error, fontWeight = FontWeight.Bold) }
+            TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel", "Abbrechen"), fontSize = 12.sp) }
+            TextButton(onClick = onDelete) { Text(tr("Confirm", "Bestätigen"), fontSize = 12.sp, color = cs.error, fontWeight = FontWeight.Bold) }
           }
         }
       }
@@ -241,7 +246,7 @@ private fun SessionHrSummaryRow(
   hrZoneSec: List<Int>
 ) {
   val cs = MaterialTheme.colorScheme
-  val headerText = if (peakHrBpm != null) "Avg $avgHrBpm · Peak $peakHrBpm bpm" else "Avg $avgHrBpm bpm"
+  val headerText = if (peakHrBpm != null) tr("Avg $avgHrBpm · Peak $peakHrBpm bpm", "Ø $avgHrBpm · Max $peakHrBpm bpm") else tr("Avg $avgHrBpm bpm", "Ø $avgHrBpm bpm")
   val nonZeroZones = HR_DISPLAY_ZONES.mapIndexedNotNull { idx, zone ->
     val sec = hrZoneSec.getOrElse(idx) { 0 }.coerceAtLeast(0)
     if (sec > 0) zone to sec else null
@@ -250,7 +255,7 @@ private fun SessionHrSummaryRow(
   Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(AppIcons.Heart, contentDescription = "Heart rate summary", tint = Color(HrZone.Z5.colorArgb), modifier = Modifier.size(13.dp))
+        Icon(AppIcons.Heart, contentDescription = tr("Heart rate summary", "Herzfrequenz-Übersicht"), tint = Color(HrZone.Z5.colorArgb), modifier = Modifier.size(13.dp))
         Text(headerText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
       }
       if (nonZeroZones.isNotEmpty()) {
@@ -315,21 +320,21 @@ private fun SessionEditorSheetContent(
       verticalAlignment = Alignment.CenterVertically
     ) {
       Column(modifier = Modifier.weight(1f)) {
-        Text("Edit Session", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(tr("Edit Session", "Einheit bearbeiten"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
-          text = "${session.dateIso}  •  ${entries.size} movement(s)",
+          text = "${session.dateIso}  •  ${entries.size} ${tr("movement(s)", "Übung(en)")}",
           style = MaterialTheme.typography.bodySmall,
           color = cs.onSurfaceVariant
         )
       }
       Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onCancel) { Text("Cancel") }
+        TextButton(onClick = onCancel) { Text(tr("Cancel", "Abbrechen")) }
         Button(
           onClick = { onSave(title, entries.map { it.draft }) },
           enabled = entries.any { it.draft.exerciseName.isNotBlank() },
           shape = CircleShape
         ) {
-          Text("Save", fontWeight = FontWeight.Bold)
+          Text(tr("Save", "Speichern"), fontWeight = FontWeight.Bold)
         }
       }
     }
@@ -337,7 +342,7 @@ private fun SessionEditorSheetContent(
     OutlinedTextField(
       value = title,
       onValueChange = { title = it },
-      label = { Text("Session Title") },
+      label = { Text(tr("Session Title", "Titel der Einheit")) },
       singleLine = true,
       shape = RoundedCornerShape(12.dp),
       modifier = Modifier.fillMaxWidth()
@@ -391,7 +396,7 @@ private fun EditableSessionEntryCard(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             modifier = Modifier.height(28.dp)
           ) {
-            Text("Remove", fontSize = 11.sp, color = cs.error)
+            Text(tr("Remove", "Entfernen"), fontSize = 11.sp, color = cs.error)
           }
         }
       }

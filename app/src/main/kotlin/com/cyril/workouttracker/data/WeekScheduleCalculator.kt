@@ -1,5 +1,6 @@
 package com.cyril.workouttracker.data
 
+import com.cyril.workouttracker.i18n.AppLanguage
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -80,25 +81,25 @@ object WeekScheduleCalculator {
     return active != defaultSlotForDate(date, anchorMondayIso)
   }
 
-  fun weekdayShortLabel(dayOfWeek: Int): String = when (dayOfWeek) {
-    1 -> "Mon"
-    2 -> "Tue"
-    3 -> "Wed"
-    4 -> "Thu"
-    5 -> "Fri"
-    6 -> "Sat"
-    7 -> "Sun"
-    else -> "Day"
+  fun weekdayShortLabel(dayOfWeek: Int, lang: AppLanguage = AppLanguage.EN): String = when (dayOfWeek) {
+    1 -> lang.pick("Mon", "Mo")
+    2 -> lang.pick("Tue", "Di")
+    3 -> lang.pick("Wed", "Mi")
+    4 -> lang.pick("Thu", "Do")
+    5 -> lang.pick("Fri", "Fr")
+    6 -> lang.pick("Sat", "Sa")
+    7 -> lang.pick("Sun", "So")
+    else -> lang.pick("Day", "Tag")
   }
 
-  fun weekdayFullLabel(dayOfWeek: Int): String = when (dayOfWeek) {
-    1 -> "Monday"
-    2 -> "Tuesday"
-    3 -> "Wednesday"
-    4 -> "Thursday"
-    5 -> "Friday"
-    6 -> "Saturday"
-    7 -> "Sunday"
-    else -> "Day $dayOfWeek"
+  fun weekdayFullLabel(dayOfWeek: Int, lang: AppLanguage = AppLanguage.EN): String = when (dayOfWeek) {
+    1 -> lang.pick("Monday", "Montag")
+    2 -> lang.pick("Tuesday", "Dienstag")
+    3 -> lang.pick("Wednesday", "Mittwoch")
+    4 -> lang.pick("Thursday", "Donnerstag")
+    5 -> lang.pick("Friday", "Freitag")
+    6 -> lang.pick("Saturday", "Samstag")
+    7 -> lang.pick("Sunday", "Sonntag")
+    else -> "${lang.pick("Day", "Tag")} $dayOfWeek"
   }
 }

@@ -52,6 +52,7 @@ import com.cyril.workouttracker.hr.HeartRateMonitorCoordinator
 import com.cyril.workouttracker.hr.HeartRateZoneCalculator
 import com.cyril.workouttracker.hr.HrZone
 import com.cyril.workouttracker.hr.SavedHrDevice
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.ui.theme.AppIcons
 import kotlin.math.roundToInt
 
@@ -70,9 +71,9 @@ fun HeartRateHeaderPill(onBeforeOpen: () -> Unit = {}, modifier: Modifier = Modi
       val zone = HeartRateZoneCalculator.classify(s.bpm, maxHrBpm)
       PillVisual(zone.composeColor(), "${s.bpm} · ${zone.shortLabel}", cs.surfaceContainerHighest, cs.onSurface)
     } else PillVisual(cs.onSurfaceVariant.copy(alpha = 0.5f), "--", cs.surfaceContainerHigh, cs.onSurfaceVariant)
-    is HeartRateConnectionState.Connecting -> PillVisual(cs.primary, "Connecting…", cs.surfaceContainerHigh, cs.onSurfaceVariant)
-    is HeartRateConnectionState.Reconnecting -> PillVisual(Color(0xFFF59E0BL), "Reconnecting…", cs.surfaceContainerHigh, cs.onSurfaceVariant)
-    else -> PillVisual(null, "HR", cs.surfaceContainerHigh, cs.onSurfaceVariant)
+    is HeartRateConnectionState.Connecting -> PillVisual(cs.primary, tr("Connecting…", "Verbinde…"), cs.surfaceContainerHigh, cs.onSurfaceVariant)
+    is HeartRateConnectionState.Reconnecting -> PillVisual(Color(0xFFF59E0BL), tr("Reconnecting…", "Neu verbinden…"), cs.surfaceContainerHigh, cs.onSurfaceVariant)
+    else -> PillVisual(null, tr("HR", "HF"), cs.surfaceContainerHigh, cs.onSurfaceVariant)
   }
 
   Surface(onClick = { onBeforeOpen(); showSheet = true }, shape = CircleShape, color = visual.bg, contentColor = visual.fg, modifier = modifier) {
@@ -82,7 +83,7 @@ fun HeartRateHeaderPill(onBeforeOpen: () -> Unit = {}, modifier: Modifier = Modi
       horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
       if (visual.dotColor != null) Box(Modifier.size(7.dp).clip(CircleShape).background(visual.dotColor))
-      else Icon(AppIcons.Heart, contentDescription = "Heart rate sensor", modifier = Modifier.size(13.dp))
+      else Icon(AppIcons.Heart, contentDescription = tr("Heart rate sensor", "Herzfrequenzsensor"), modifier = Modifier.size(13.dp))
       Text(visual.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
   }
@@ -97,8 +98,8 @@ fun FullScreenHeartRateBadge(modifier: Modifier = Modifier) {
     is HeartRateConnectionState.Connected -> if (s.bpm != null && !s.isStale && !s.sensorContactLost) {
       val zone = HeartRateZoneCalculator.classify(s.bpm, maxHrBpm)
       zone.composeColor() to "${s.bpm} bpm · ${zone.shortLabel}"
-    } else Color.White.copy(alpha = 0.55f) to if (s.sensorContactLost) "-- · No contact" else "-- bpm"
-    is HeartRateConnectionState.Reconnecting -> Color(0xFFFBBF24L) to "-- · Reconnecting"
+    } else Color.White.copy(alpha = 0.55f) to if (s.sensorContactLost) tr("-- · No contact", "-- · Kein Kontakt") else "-- bpm"
+    is HeartRateConnectionState.Reconnecting -> Color(0xFFFBBF24L) to tr("-- · Reconnecting", "-- · Verbindet neu")
     else -> return
   }
   Surface(color = Color.Black.copy(alpha = 0.28f), contentColor = Color.White, shape = CircleShape, modifier = modifier) {
@@ -140,8 +141,15 @@ private fun HeartRateDeviceSheet(onDismiss: () -> Unit) {
 
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = cs.surfaceContainerLow) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Text("Heart Rate Sensor (BLE)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-      Text("WHOOP: turn on Device Settings → HR Broadcast (do not pair in Android Bluetooth).", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+      Text(tr("Heart Rate Sensor (BLE)", "Herzfrequenzsensor (BLE)"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+      Text(
+        tr(
+          "WHOOP: turn on Device Settings → HR Broadcast (do not pair in Android Bluetooth).",
+          "WHOOP: In den Geräteeinstellungen „HR Broadcast“ aktivieren (nicht über Android-Bluetooth koppeln)."
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = cs.onSurfaceVariant
+      )
       HrSheetStatusSection(hrState, permissionDenied) { HeartRateMonitorCoordinator.disconnect() }
       HrSheetActionButtons(
         hrState = hrState,
@@ -166,15 +174,26 @@ private fun HeartRateDeviceSheet(onDismiss: () -> Unit) {
 private fun HrSheetStatusSection(hrState: HeartRateConnectionState, permissionDenied: Boolean, onDisconnect: () -> Unit) {
   val cs = MaterialTheme.colorScheme
   if (permissionDenied) {
-    Text("Bluetooth permission denied. Grant Nearby Devices permission to scan and connect.", style = MaterialTheme.typography.bodySmall, color = cs.error)
+    Text(
+      tr(
+        "Bluetooth permission denied. Grant Nearby Devices permission to scan and connect.",
+        "Bluetooth-Berechtigung verweigert. Erlaube „Geräte in der Nähe“ zum Scannen und Verbinden."
+      ),
+      style = MaterialTheme.typography.bodySmall,
+      color = cs.error
+    )
   }
   when (hrState) {
     is HeartRateConnectionState.Connected -> {
       val live = if (hrState.bpm != null && !hrState.isStale && !hrState.sensorContactLost) "${hrState.bpm} bpm · ${hrState.zone?.shortLabel.orEmpty()}" else "-- bpm"
-      ActiveConnectionCard(hrState.name, "Connected · $live", onDisconnect)
+      ActiveConnectionCard(hrState.name, "${tr("Connected", "Verbunden")} · $live", onDisconnect)
     }
-    is HeartRateConnectionState.Connecting -> ActiveConnectionCard(hrState.name, "Connecting…", onDisconnect)
-    is HeartRateConnectionState.Reconnecting -> ActiveConnectionCard(hrState.name, "Reconnecting (attempt ${hrState.attempt}/5)…", onDisconnect)
+    is HeartRateConnectionState.Connecting -> ActiveConnectionCard(hrState.name, tr("Connecting…", "Verbinde…"), onDisconnect)
+    is HeartRateConnectionState.Reconnecting -> ActiveConnectionCard(
+      hrState.name,
+      tr("Reconnecting (attempt ${hrState.attempt}/5)…", "Verbinde neu (Versuch ${hrState.attempt}/5)…"),
+      onDisconnect
+    )
     is HeartRateConnectionState.Error -> Text(hrState.message, style = MaterialTheme.typography.bodySmall, color = cs.error)
     is HeartRateConnectionState.Disconnected -> hrState.statusMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
     is HeartRateConnectionState.Scanning -> Unit
@@ -190,7 +209,7 @@ private fun ActiveConnectionCard(title: String, subtitle: String, onDisconnect: 
         Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
       }
-      TextButton(onClick = onDisconnect) { Text("Disconnect", color = cs.error, fontWeight = FontWeight.SemiBold) }
+      TextButton(onClick = onDisconnect) { Text(tr("Disconnect", "Trennen"), color = cs.error, fontWeight = FontWeight.SemiBold) }
     }
   }
 }
@@ -212,15 +231,15 @@ private fun HrSheetActionButtons(
   }
   if (savedDevice != null && savedDevice.address != activeAddr) {
     Button(onClick = { onReconnectSaved(savedDevice) }, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
-      Text("Reconnect ${savedDevice.name}", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(tr("Reconnect ${savedDevice.name}", "${savedDevice.name} neu verbinden"), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
   }
   FilledTonalButton(onClick = if (isScanning) onStopScan else onScan, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
     if (isScanning) {
       CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
       Spacer(Modifier.size(8.dp))
-      Text("Scanning… (Tap to Stop)")
-    } else Text("Scan for HR Sensors")
+      Text(tr("Scanning… (Tap to Stop)", "Suche läuft… (Tippen zum Stoppen)"))
+    } else Text(tr("Scan for HR Sensors", "Nach HF-Sensoren suchen"))
   }
 }
 
@@ -234,7 +253,7 @@ private fun DiscoveredHrDeviceRow(device: DiscoveredHrDevice, onConnect: () -> U
         Text("${device.rssi} dBm", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
       }
       FilledTonalButton(onClick = onConnect, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
-        Text("Connect", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(tr("Connect", "Verbinden"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
       }
     }
   }
@@ -254,18 +273,25 @@ fun HeartRateSettingsCard(maxHrBpm: Int, onUpdateMaxHrBpm: (Int) -> Unit) {
   val snappedMaxHr = AppSettings.clampMaxHrBpm(maxHrUi.roundToInt())
   val zoneRanges = remember(snappedMaxHr) { HeartRateZoneCalculator.zoneRanges(snappedMaxHr) }
   val strapStatus = when (val s = hrState) {
-    is HeartRateConnectionState.Connected -> "Connected: ${s.name}"
-    is HeartRateConnectionState.Connecting -> "Connecting: ${s.name}…"
-    is HeartRateConnectionState.Reconnecting -> "Reconnecting: ${s.name}…"
-    else -> savedDevice?.let { "Saved strap: ${it.name}" } ?: "No strap saved"
+    is HeartRateConnectionState.Connected -> tr("Connected: ${s.name}", "Verbunden: ${s.name}")
+    is HeartRateConnectionState.Connecting -> tr("Connecting: ${s.name}…", "Verbinde: ${s.name}…")
+    is HeartRateConnectionState.Reconnecting -> tr("Reconnecting: ${s.name}…", "Neu verbinden: ${s.name}…")
+    else -> savedDevice?.let { tr("Saved strap: ${it.name}", "Gespeicherter Sensor: ${it.name}") } ?: tr("No strap saved", "Kein Sensor gespeichert")
   }
 
   Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Text("Heart Rate & Zones (BLE)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-      Text("Connect a WHOOP (HR Broadcast), Suunto, or standard BLE heart rate strap offline.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+      Text(tr("Heart Rate & Zones (BLE)", "Herzfrequenz & Zonen (BLE)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+      Text(
+        tr(
+          "Connect a WHOOP (HR Broadcast), Suunto, or standard BLE heart rate strap offline.",
+          "Verbinde ein WHOOP (HR Broadcast), Suunto oder einen Standard-BLE-Pulsgurt offline."
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = cs.onSurfaceVariant
+      )
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("Max Heart Rate", style = MaterialTheme.typography.labelLarge)
+        Text(tr("Max Heart Rate", "Max. Herzfrequenz"), style = MaterialTheme.typography.labelLarge)
         Text("$snappedMaxHr bpm", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = cs.primary)
       }
       Slider(
@@ -289,11 +315,11 @@ fun HeartRateSettingsCard(maxHrBpm: Int, onUpdateMaxHrBpm: (Int) -> Unit) {
       Text(strapStatus, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         FilledTonalButton(onClick = { showSheet = true }, shape = CircleShape) {
-          Text("Connect / Switch Strap", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          Text(tr("Connect / Switch Strap", "Sensor verbinden / wechseln"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
         if (savedDevice != null) {
           TextButton(onClick = { HeartRateMonitorCoordinator.forgetSavedDevice(context) }) {
-            Text("Forget Strap", fontSize = 12.sp, color = cs.error)
+            Text(tr("Forget Strap", "Sensor entfernen"), fontSize = 12.sp, color = cs.error)
           }
         }
       }

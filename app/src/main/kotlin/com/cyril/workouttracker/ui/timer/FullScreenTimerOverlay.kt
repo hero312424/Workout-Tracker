@@ -46,6 +46,7 @@ import com.cyril.workouttracker.data.DraftEntryInput
 import com.cyril.workouttracker.data.TimerPreset
 import com.cyril.workouttracker.data.TimerStageType
 import com.cyril.workouttracker.data.formatSecondsShort
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.timer.ActivePhaseKind
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.timer.DenseBarSnapshot
@@ -219,18 +220,18 @@ private fun WodFullScreenContent(
   onOpenLogSheet: (String, DraftEntryInput) -> Unit
 ) {
   val badgeText = when (snap.phaseKind) {
-    ActivePhaseKind.PREP -> "GET READY"
+    ActivePhaseKind.PREP -> tr("GET READY", "BEREIT MACHEN")
     ActivePhaseKind.WORK -> snap.stageType.name.replace('_', ' ')
-    ActivePhaseKind.REST -> "REST"
-    ActivePhaseKind.TRANSITION -> "TRANSITION"
-    ActivePhaseKind.COMPLETE -> "COMPLETE"
+    ActivePhaseKind.REST -> tr("REST", "PAUSE")
+    ActivePhaseKind.TRANSITION -> tr("TRANSITION", "WECHSEL")
+    ActivePhaseKind.COMPLETE -> tr("COMPLETE", "FERTIG")
   }
   val isManualRoundStage = snap.stageType == TimerStageType.FOR_TIME || snap.stageType == TimerStageType.AMRAP
   FullScreenTimerScaffold(
     header = {
       FullScreenHeaderRow(
         title = preset.name,
-        subtitle = "Stage ${snap.stageIndex + 1}/${snap.totalStages} • Elapsed ${formatSecondsShort(snap.totalWorkoutElapsedSec)}",
+        subtitle = tr("Stage ${snap.stageIndex + 1}/${snap.totalStages} • Elapsed ${formatSecondsShort(snap.totalWorkoutElapsedSec)}", "Abschnitt ${snap.stageIndex + 1}/${snap.totalStages} • Vergangen ${formatSecondsShort(snap.totalWorkoutElapsedSec)}"),
         palette = palette, onMinimize = onMinimize, onExit = onExit
       )
     },
@@ -240,7 +241,7 @@ private fun WodFullScreenContent(
         displaySeconds = snap.displaySeconds, progress = snap.phaseProgress,
         countdownBannerSeconds = snap.countdownBannerSeconds,
         counter = TimerVisualTheme.resolveCounter(snap),
-        rightFooter = snap.nextStageLabel?.let { "Next: $it" },
+        rightFooter = snap.nextStageLabel?.let { "${tr("Next", "Nächster")}: $it" },
         activeMovementLines = snap.activeMovementLines,
         nextMovementLines = snap.nextMovementLines
       )
@@ -273,29 +274,29 @@ private fun WodFullScreenActions(
       FilledTonalButton(
         onClick = onIncrementRound, colors = tonalTimerButtonColors(palette),
         modifier = Modifier.fillMaxWidth().height(50.dp), shape = CircleShape
-      ) { Text("+1 Round (${snap.manualCounter})", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+      ) { Text("${tr("+1 Round", "+1 Runde")} (${snap.manualCounter})", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
     }
     when {
       !snap.isCompleted -> {
         val advanceLabel = when {
-          snap.phaseKind == ActivePhaseKind.PREP -> "Skip Prep →"
-          snap.stageIndex < snap.totalStages - 1 -> "Next Stage →"
-          else -> "Finish ✓"
+          snap.phaseKind == ActivePhaseKind.PREP -> tr("Skip Prep →", "Vorbereitung überspr. →")
+          snap.stageIndex < snap.totalStages - 1 -> tr("Next Stage →", "Nächster Abschnitt →")
+          else -> tr("Finish ✓", "Beenden ✓")
         }
-        FullScreenDualActionRow(if (snap.isRunning) "Pause" else "Resume", onTogglePause, advanceLabel, onFinishStageEarly, palette)
+        FullScreenDualActionRow(if (snap.isRunning) "Pause" else tr("Resume", "Weiter"), onTogglePause, advanceLabel, onFinishStageEarly, palette)
       }
-      isStandalone -> FullScreenDoneButton("Log Session (Power / Notes / + = −)", palette) {
+      isStandalone -> FullScreenDoneButton(tr("Log Session (Power / Notes / + = −)", "Einheit speichern (Leistung / Notizen / + = −)"), palette) {
         onOpenLogSheet(preset.name, buildPrefillWithOrigin(preset, snap, null))
       }
       linkedOrigin != null -> {
-        FullScreenDoneButton("Apply to Workout (Power / Notes / + = −)", palette) {
+        FullScreenDoneButton(tr("Apply to Workout (Power / Notes / + = −)", "Ins Workout übernehmen (Leistung / Notizen / + = −)"), palette) {
           onOpenLogSheet(linkedOrigin.exerciseName, buildPrefillWithOrigin(preset, snap, linkedOrigin))
         }
         TextButton(onClick = onExit, colors = textTimerButtonColors(palette), modifier = Modifier.align(Alignment.CenterHorizontally)) {
-          Text("Done — Return to Workout")
+          Text(tr("Done — Return to Workout", "Fertig — Zurück zum Workout"))
         }
       }
-      else -> FullScreenDoneButton("Done — Return to Workout", palette, onExit)
+      else -> FullScreenDoneButton(tr("Done — Return to Workout", "Fertig — Zurück zum Workout"), palette, onExit)
     }
     if ((isStandalone || linkedOrigin != null) && !snap.isCompleted && snap.totalWorkoutElapsedSec > 0) {
       TextButton(
@@ -305,7 +306,7 @@ private fun WodFullScreenActions(
         },
         colors = textTimerButtonColors(palette),
         modifier = Modifier.align(Alignment.CenterHorizontally)
-      ) { Text(if (linkedOrigin != null) "Stop & Apply to Workout" else "Stop & Log Session Now") }
+      ) { Text(if (linkedOrigin != null) tr("Stop & Apply to Workout", "Stoppen & ins Workout übernehmen") else tr("Stop & Log Session Now", "Stoppen & Einheit jetzt speichern")) }
     }
   }
 }
@@ -321,39 +322,39 @@ private fun DenseFullScreenContent(
   onDismiss: () -> Unit
 ) {
   val badgeText = when {
-    denseBar.isCompleted -> "5D COMPLETE"
-    denseBar.isPrepPhase -> "GET READY"
+    denseBar.isCompleted -> tr("5D COMPLETE", "5D FERTIG")
+    denseBar.isPrepPhase -> tr("GET READY", "BEREIT MACHEN")
     else -> "5D DENSE"
   }
   FullScreenTimerScaffold(
     header = {
       FullScreenHeaderRow(
         title = denseBar.exerciseName,
-        subtitle = if (denseBar.isCompleted) "All ${denseBar.totalMinutes} minutes complete"
-        else "${denseBar.setsRemainingAfterCurrent} sets left • Total left ${formatSecondsShort(denseBar.totalSecondsRemaining)}",
+        subtitle = if (denseBar.isCompleted) tr("All ${denseBar.totalMinutes} minutes complete", "Alle ${denseBar.totalMinutes} Minuten abgeschlossen")
+        else tr("${denseBar.setsRemainingAfterCurrent} sets left • Total left ${formatSecondsShort(denseBar.totalSecondsRemaining)}", "Noch ${denseBar.setsRemainingAfterCurrent} Sätze • Gesamt noch ${formatSecondsShort(denseBar.totalSecondsRemaining)}"),
         palette = palette, onMinimize = onMinimize, onExit = onDismiss
       )
     },
     clockCard = {
       FullScreenClockCard(
         tone = tone, palette = palette, badgeText = badgeText,
-        stageTitle = if (denseBar.isPrepPhase) "Prepare for Set 1" else "Minute ${denseBar.currentMinuteNumber} of ${denseBar.totalMinutes}",
+        stageTitle = if (denseBar.isPrepPhase) tr("Prepare for Set 1", "Bereit für Satz 1") else tr("Minute ${denseBar.currentMinuteNumber} of ${denseBar.totalMinutes}", "Minute ${denseBar.currentMinuteNumber} von ${denseBar.totalMinutes}"),
         displaySeconds = if (denseBar.isCompleted) 0 else denseBar.secondsRemainingInMinute,
         progress = denseBar.minuteProgress, countdownBannerSeconds = denseBar.countdownBannerSeconds,
         counter = TimerVisualTheme.resolveCounter(denseBar),
         rightFooter = when {
-          denseBar.isCompleted -> "Done"
-          denseBar.isPrepPhase -> "Next: Min 1"
-          denseBar.currentMinuteNumber < denseBar.totalMinutes -> "Next: Min ${denseBar.currentMinuteNumber + 1}"
-          else -> "Next: Finish"
+          denseBar.isCompleted -> tr("Done", "Fertig")
+          denseBar.isPrepPhase -> tr("Next: Min 1", "Nächster: Min 1")
+          denseBar.currentMinuteNumber < denseBar.totalMinutes -> tr("Next: Min ${denseBar.currentMinuteNumber + 1}", "Nächster: Min ${denseBar.currentMinuteNumber + 1}")
+          else -> tr("Next: Finish", "Nächster: Ziel")
         }
       )
     },
     actions = {
       if (!denseBar.isCompleted) {
-        FullScreenDualActionRow(if (denseBar.isRunning) "Pause" else "Resume", onTogglePause, "Reset", onReset, palette)
+        FullScreenDualActionRow(if (denseBar.isRunning) "Pause" else tr("Resume", "Weiter"), onTogglePause, "Reset", onReset, palette)
       } else {
-        FullScreenDoneButton("Done — Log Sets in Train", palette, onDismiss)
+        FullScreenDoneButton(tr("Done — Log Sets in Train", "Fertig — Sätze im Training eintragen"), palette, onDismiss)
       }
     }
   )
@@ -371,20 +372,20 @@ private fun FailureFullScreenContent(
   onDismiss: () -> Unit
 ) {
   val badgeText = when {
-    failureBar.isCompleted -> "3×MAX COMPLETE"
-    failureBar.isPrepPhase -> "GET READY"
-    failureBar.isRestPhase -> "1:00 REST"
-    else -> "TO FAILURE"
+    failureBar.isCompleted -> tr("3×MAX COMPLETE", "3×MAX FERTIG")
+    failureBar.isPrepPhase -> tr("GET READY", "BEREIT MACHEN")
+    failureBar.isRestPhase -> tr("1:00 REST", "1:00 PAUSE")
+    else -> tr("TO FAILURE", "BIS MUSKELVERSAGEN")
   }
   FullScreenTimerScaffold(
     header = {
       FullScreenHeaderRow(
         title = failureBar.exerciseName,
         subtitle = when {
-          failureBar.isCompleted -> "All ${failureBar.totalSets} sets complete"
-          failureBar.isPrepPhase -> "Starting Set 1/${failureBar.totalSets}"
-          failureBar.isRestPhase -> "Next: Set ${failureBar.currentSetNumber + 1}/${failureBar.totalSets}"
-          else -> "Go till failure, then tap below"
+          failureBar.isCompleted -> tr("All ${failureBar.totalSets} sets complete", "Alle ${failureBar.totalSets} Sätze abgeschlossen")
+          failureBar.isPrepPhase -> tr("Starting Set 1/${failureBar.totalSets}", "Start Satz 1/${failureBar.totalSets}")
+          failureBar.isRestPhase -> tr("Next: Set ${failureBar.currentSetNumber + 1}/${failureBar.totalSets}", "Nächster: Satz ${failureBar.currentSetNumber + 1}/${failureBar.totalSets}")
+          else -> tr("Go till failure, then tap below", "Bis Muskelversagen, dann unten tippen")
         },
         palette = palette, onMinimize = onMinimize, onExit = onDismiss
       )
@@ -393,17 +394,17 @@ private fun FailureFullScreenContent(
       FullScreenClockCard(
         tone = tone, palette = palette, badgeText = badgeText,
         stageTitle = when {
-          failureBar.isPrepPhase -> "Prepare for Set 1"
-          failureBar.isRestPhase -> "Rest Break"
-          failureBar.isCompleted -> "Finished"
-          else -> "Set ${failureBar.currentSetNumber} of ${failureBar.totalSets}"
+          failureBar.isPrepPhase -> tr("Prepare for Set 1", "Bereit für Satz 1")
+          failureBar.isRestPhase -> tr("Rest Break", "Satzpause")
+          failureBar.isCompleted -> tr("Finished", "Beendet")
+          else -> tr("Set ${failureBar.currentSetNumber} of ${failureBar.totalSets}", "Satz ${failureBar.currentSetNumber} von ${failureBar.totalSets}")
         },
         displaySeconds = failureBar.displaySeconds, progress = failureBar.restProgress,
         countdownBannerSeconds = failureBar.countdownBannerSeconds,
         counter = TimerVisualTheme.resolveCounter(failureBar),
         rightFooter = when {
-          failureBar.isRestPhase -> "Next: Set ${failureBar.currentSetNumber + 1}"
-          !failureBar.isPrepPhase && !failureBar.isCompleted -> "Counting up"
+          failureBar.isRestPhase -> tr("Next: Set ${failureBar.currentSetNumber + 1}", "Nächster: Satz ${failureBar.currentSetNumber + 1}")
+          !failureBar.isPrepPhase && !failureBar.isCompleted -> tr("Counting up", "Zählt hoch")
           else -> null
         }
       )
@@ -424,18 +425,18 @@ private fun FailureFullScreenActions(
   Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     if (!failureBar.isCompleted) {
       val primaryLabel = when {
-        failureBar.isPrepPhase -> "Skip Prep → Set 1"
-        failureBar.isRestPhase -> "Skip Rest → Set ${failureBar.currentSetNumber + 1}"
-        failureBar.currentSetNumber < failureBar.totalSets -> "Failure (Start 1:00 Rest)"
-        else -> "Done"
+        failureBar.isPrepPhase -> tr("Skip Prep → Set 1", "Vorbereitung überspr. → Satz 1")
+        failureBar.isRestPhase -> tr("Skip Rest → Set ${failureBar.currentSetNumber + 1}", "Pause überspr. → Satz ${failureBar.currentSetNumber + 1}")
+        failureBar.currentSetNumber < failureBar.totalSets -> tr("Failure (Start 1:00 Rest)", "Versagen (1:00 Pause)")
+        else -> tr("Done", "Fertig")
       }
       Button(
         onClick = onAdvancePhase, colors = primaryTimerButtonColors(palette),
         modifier = Modifier.fillMaxWidth().height(54.dp), shape = CircleShape
       ) { Text(primaryLabel, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
-      FullScreenDualActionRow(if (failureBar.isRunning) "Pause" else "Resume", onTogglePause, "Reset", onReset, palette, bothTonal = true)
+      FullScreenDualActionRow(if (failureBar.isRunning) "Pause" else tr("Resume", "Weiter"), onTogglePause, "Reset", onReset, palette, bothTonal = true)
     } else {
-      FullScreenDoneButton("Done — Log Reps & Weights", palette, onDismiss)
+      FullScreenDoneButton(tr("Done — Log Reps & Weights", "Fertig — Wdh. & Gewichte eintragen"), palette, onDismiss)
     }
   }
 }
@@ -455,22 +456,22 @@ private fun NormalRestFullScreenContent(
     header = {
       FullScreenHeaderRow(
         title = restBar.exerciseName,
-        subtitle = if (restBar.isCompleted) "Ready for your next set" else "Target ${formatSecondsShort(restBar.totalDurationSec)}",
+        subtitle = if (restBar.isCompleted) tr("Ready for your next set", "Bereit für den nächsten Satz") else "${tr("Target", "Ziel")} ${formatSecondsShort(restBar.totalDurationSec)}",
         palette = palette, onMinimize = onMinimize, onExit = onDismiss
       )
     },
     clockCard = {
       FullScreenClockCard(
         tone = tone, palette = palette,
-        badgeText = if (restBar.isCompleted) "REST COMPLETE" else "STRENGTH REST",
-        stageTitle = if (restBar.isCompleted) "Rest Complete" else "Rest Countdown",
+        badgeText = if (restBar.isCompleted) tr("REST COMPLETE", "PAUSE BEENDET") else tr("STRENGTH REST", "SATZPAUSE"),
+        stageTitle = if (restBar.isCompleted) tr("Rest Complete", "Pause beendet") else tr("Rest Countdown", "Pausen-Countdown"),
         displaySeconds = restBar.remainingSeconds, progress = restBar.progress,
         countdownBannerSeconds = restBar.countdownBannerSeconds,
         counter = TimerVisualTheme.resolveCounter(restBar),
         rightFooter = when {
-          restBar.isCompleted -> "Next set!"
-          restBar.isRunning -> "Counting down"
-          else -> "Paused"
+          restBar.isCompleted -> tr("Next set!", "Nächster Satz!")
+          restBar.isRunning -> tr("Counting down", "Läuft")
+          else -> tr("Paused", "Pausiert")
         }
       )
     },
@@ -489,9 +490,9 @@ private fun NormalRestFullScreenContent(
           ) { Text("+15s", fontWeight = FontWeight.Bold, fontSize = 15.sp) }
         }
         if (!restBar.isCompleted) {
-          FullScreenDualActionRow(if (restBar.isRunning) "Pause" else "Resume", onTogglePause, "Reset", onReset, palette)
+          FullScreenDualActionRow(if (restBar.isRunning) "Pause" else tr("Resume", "Weiter"), onTogglePause, "Reset", onReset, palette)
         } else {
-          FullScreenDoneButton("Done — Back to Workout", palette, onDismiss)
+          FullScreenDoneButton(tr("Done — Back to Workout", "Fertig — Zurück zum Workout"), palette, onDismiss)
         }
       }
     }
@@ -545,8 +546,8 @@ private fun FullScreenHeaderRow(
       Text(subtitle, style = MaterialTheme.typography.bodySmall, color = palette.onCanvasColor.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-      FilledTonalButton(onClick = onMinimize, colors = tonalTimerButtonColors(palette), shape = CircleShape) { Text("Minimize") }
-      TextButton(onClick = onExit, colors = textTimerButtonColors(palette)) { Text("Exit") }
+      FilledTonalButton(onClick = onMinimize, colors = tonalTimerButtonColors(palette), shape = CircleShape) { Text(tr("Minimize", "Minimieren")) }
+      TextButton(onClick = onExit, colors = textTimerButtonColors(palette)) { Text(tr("Exit", "Beenden")) }
     }
   }
 }

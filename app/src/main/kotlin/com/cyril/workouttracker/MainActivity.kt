@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,6 +58,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cyril.workouttracker.data.ApkUpdateStatus
+import com.cyril.workouttracker.i18n.LocalAppLanguage
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.ui.history.HistoryScreen
 import com.cyril.workouttracker.ui.settings.SettingsScreen
@@ -112,6 +115,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun WorkoutTrackerApp(viewModel: AppViewModel = viewModel()) {
   val cs = MaterialTheme.colorScheme
+  val appState by viewModel.appState.collectAsState()
   val selectedTab by viewModel.selectedTab.collectAsState()
   val snackbarNotice by viewModel.snackbarNotice.collectAsState()
   val activeTimer by viewModel.activeTimerState.collectAsState()
@@ -119,7 +123,6 @@ fun WorkoutTrackerApp(viewModel: AppViewModel = viewModel()) {
   val dismissedUpdateVersionCode by viewModel.syncController.dismissedUpdateVersionCode.collectAsState()
   val showFullScreenTimer = activeTimer !is ActiveTimerUiState.Idle && activeTimer.isFullScreenOpen
   val snackbarHostState = remember { SnackbarHostState() }
-  val onInstallApkUpdate = rememberApkInstallAction(viewModel)
 
   LaunchedEffect(snackbarNotice) {
     val notice = snackbarNotice ?: return@LaunchedEffect
@@ -134,50 +137,53 @@ fun WorkoutTrackerApp(viewModel: AppViewModel = viewModel()) {
     viewModel.clearSnackbar()
   }
 
-  Box(modifier = Modifier.fillMaxSize()) {
-    Scaffold(
-      modifier = Modifier.fillMaxSize(),
-      containerColor = cs.background,
-      snackbarHost = { SnackbarHost(snackbarHostState) },
-      bottomBar = {
-        WorkoutBottomNavBar(
-          selectedTab = selectedTab,
-          isTimerRunning = (activeTimer as? ActiveTimerUiState.Wod)?.isRunning == true,
-          hasUpdateAvailable = apkUpdateStatus is ApkUpdateStatus.UpdateAvailable ||
-            apkUpdateStatus is ApkUpdateStatus.Downloading,
-          onSelectTab = viewModel::selectTab
-        )
-      }
-    ) { innerPadding ->
-      Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-        val showBanner = selectedTab != BottomTab.SETTINGS && when (val st = apkUpdateStatus) {
-          is ApkUpdateStatus.UpdateAvailable -> st.remoteVersionCode != dismissedUpdateVersionCode
-          is ApkUpdateStatus.Downloading -> true
-          else -> false
-        }
-        if (showBanner) {
-          ApkUpdateBanner(
-            status = apkUpdateStatus,
-            onInstall = onInstallApkUpdate,
-            onDismiss = {
-              (apkUpdateStatus as? ApkUpdateStatus.UpdateAvailable)?.let {
-                viewModel.syncController.dismissUpdateBanner(it.remoteVersionCode)
-              }
-            }
+  CompositionLocalProvider(LocalAppLanguage provides appState.settings.appLanguage) {
+    val onInstallApkUpdate = rememberApkInstallAction(viewModel)
+    Box(modifier = Modifier.fillMaxSize()) {
+      Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = cs.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+          WorkoutBottomNavBar(
+            selectedTab = selectedTab,
+            isTimerRunning = (activeTimer as? ActiveTimerUiState.Wod)?.isRunning == true,
+            hasUpdateAvailable = apkUpdateStatus is ApkUpdateStatus.UpdateAvailable ||
+              apkUpdateStatus is ApkUpdateStatus.Downloading,
+            onSelectTab = viewModel::selectTab
           )
         }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-          when (selectedTab) {
-            BottomTab.TRAIN -> TrainScreen(viewModel)
-            BottomTab.TIMER -> TimerScreen(viewModel)
-            BottomTab.HISTORY -> HistoryScreen(viewModel)
-            BottomTab.SETTINGS -> SettingsScreen(viewModel, onInstallApkUpdate = onInstallApkUpdate)
+      ) { innerPadding ->
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+          val showBanner = selectedTab != BottomTab.SETTINGS && when (val st = apkUpdateStatus) {
+            is ApkUpdateStatus.UpdateAvailable -> st.remoteVersionCode != dismissedUpdateVersionCode
+            is ApkUpdateStatus.Downloading -> true
+            else -> false
+          }
+          if (showBanner) {
+            ApkUpdateBanner(
+              status = apkUpdateStatus,
+              onInstall = onInstallApkUpdate,
+              onDismiss = {
+                (apkUpdateStatus as? ApkUpdateStatus.UpdateAvailable)?.let {
+                  viewModel.syncController.dismissUpdateBanner(it.remoteVersionCode)
+                }
+              }
+            )
+          }
+          Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (selectedTab) {
+              BottomTab.TRAIN -> TrainScreen(viewModel)
+              BottomTab.TIMER -> TimerScreen(viewModel)
+              BottomTab.HISTORY -> HistoryScreen(viewModel)
+              BottomTab.SETTINGS -> SettingsScreen(viewModel, onInstallApkUpdate = onInstallApkUpdate)
+            }
           }
         }
       }
-    }
-    if (showFullScreenTimer) {
-      FullScreenTimerOverlay(viewModel = viewModel)
+      if (showFullScreenTimer) {
+        FullScreenTimerOverlay(viewModel = viewModel)
+      }
     }
   }
 }
@@ -200,8 +206,12 @@ private fun rememberApkInstallAction(viewModel: AppViewModel): () -> Unit {
         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
         "package:${context.packageName}".toUri()
       )
+      val installPermMsg = viewModel.appState.value.settings.appLanguage.pick(
+        "Allow installs from Workout Tracker once, then press Back.",
+        "Installationen durch Workout Tracker einmalig erlauben, dann Zurück tippen."
+      )
       if (runCatching { unknownSourcesLauncher.launch(settingsIntent) }.isSuccess) {
-        viewModel.postMessage("Allow installs from Workout Tracker once, then press Back.")
+        viewModel.postMessage(installPermMsg)
       } else {
         viewModel.syncController.launchApkUpdate(context)
       }
@@ -218,10 +228,10 @@ private fun WorkoutBottomNavBar(
 ) {
   val cs = MaterialTheme.colorScheme
   val tabs = listOf(
-    Triple(BottomTab.TRAIN, "Train", AppIcons.Train),
+    Triple(BottomTab.TRAIN, tr("Train", "Training"), AppIcons.Train),
     Triple(BottomTab.TIMER, "Timer", AppIcons.Timer),
-    Triple(BottomTab.HISTORY, "History", AppIcons.History),
-    Triple(BottomTab.SETTINGS, "Settings", AppIcons.Settings)
+    Triple(BottomTab.HISTORY, tr("History", "Verlauf"), AppIcons.History),
+    Triple(BottomTab.SETTINGS, tr("Settings", "Einstellungen"), AppIcons.Settings)
   )
   NavigationBar(containerColor = cs.surfaceContainer) {
     tabs.forEach { (tab, label, iconVec) ->
@@ -266,14 +276,14 @@ private fun ApkUpdateBanner(
   val title = when {
     downloading != null -> {
       val pct = downloading.progressPercent?.let { " $it%" }.orEmpty()
-      "Downloading ${downloading.remoteVersionName}…$pct"
+      tr("Downloading ${downloading.remoteVersionName}…$pct", "Lade ${downloading.remoteVersionName} herunter…$pct")
     }
-    available != null -> "Update available • ${available.remoteVersionName}"
+    available != null -> tr("Update available • ${available.remoteVersionName}", "Update verfügbar • ${available.remoteVersionName}")
     else -> return
   }
   val subtitle = when {
-    downloading != null -> "Verifying GitHub Release package"
-    available != null -> "Installed ${available.installedVersionName} • GitHub Releases"
+    downloading != null -> tr("Verifying GitHub Release package", "Prüfe GitHub-Release-Paket")
+    available != null -> tr("Installed ${available.installedVersionName} • GitHub Releases", "Installiert ${available.installedVersionName} • GitHub Releases")
     else -> ""
   }
   Surface(
@@ -313,7 +323,7 @@ private fun ApkUpdateBanner(
           contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
           modifier = Modifier.height(32.dp)
         ) {
-          Text(if (downloading != null) "Downloading…" else "Update", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          Text(if (downloading != null) tr("Downloading…", "Lädt…") else tr("Update", "Aktualisieren"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         if (downloading == null) {
           TextButton(

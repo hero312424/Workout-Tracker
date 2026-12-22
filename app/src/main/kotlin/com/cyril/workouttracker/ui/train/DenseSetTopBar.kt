@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cyril.workouttracker.data.formatSecondsShort
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.timer.ActivePhaseKind
 import com.cyril.workouttracker.timer.DenseBarSnapshot
 import com.cyril.workouttracker.timer.FailureSetBarSnapshot
@@ -58,14 +59,14 @@ fun DenseSetTopBar(
     bgColor = palette.cardColor,
     fgColor = palette.onCardColor,
     title = when {
-      state.isCompleted -> "5D Done • ${state.exerciseName}"
-      state.isPrepPhase -> "5D Get Ready • ${state.exerciseName}"
+      state.isCompleted -> "${tr("5D Done", "5D Fertig")} • ${state.exerciseName}"
+      state.isPrepPhase -> "${tr("5D Get Ready", "5D Bereit machen")} • ${state.exerciseName}"
       else -> "5D • ${state.exerciseName}"
     },
     subtitle = when {
-      state.isCompleted -> "All ${state.totalMinutes} minutes complete"
-      state.isPrepPhase -> "Starting Min 1/${state.totalMinutes} • Tap for full screen"
-      else -> "${state.setsRemainingAfterCurrent} left • Tap for full screen"
+      state.isCompleted -> tr("All ${state.totalMinutes} minutes complete", "Alle ${state.totalMinutes} Minuten abgeschlossen")
+      state.isPrepPhase -> tr("Starting Min 1/${state.totalMinutes} • Tap for full screen", "Start Min 1/${state.totalMinutes} • Für Vollbild tippen")
+      else -> tr("${state.setsRemainingAfterCurrent} left • Tap for full screen", "Noch ${state.setsRemainingAfterCurrent} • Für Vollbild tippen")
     },
     timeText = if (state.isCompleted) "0:00" else formatSecondsShort(state.secondsRemainingInMinute),
     counterPill = counter.compactPill,
@@ -106,17 +107,17 @@ fun FailureSetTopBar(
     bgColor = palette.cardColor,
     fgColor = palette.onCardColor,
     title = when {
-      state.isCompleted -> "3×Max Done • ${state.exerciseName}"
-      state.isPrepPhase -> "3×Max Get Ready • ${state.exerciseName}"
-      state.isRestPhase -> "3×Max Rest • ${state.exerciseName}"
+      state.isCompleted -> "${tr("3×Max Done", "3×Max Fertig")} • ${state.exerciseName}"
+      state.isPrepPhase -> "${tr("3×Max Get Ready", "3×Max Bereit machen")} • ${state.exerciseName}"
+      state.isRestPhase -> "${tr("3×Max Rest", "3×Max Pause")} • ${state.exerciseName}"
       else -> "3×Max • ${state.exerciseName}"
     },
     subtitle = when {
-      state.isCompleted -> "All ${state.totalSets} sets to failure complete"
-      state.isPrepPhase -> "Starting Set 1/${state.totalSets} • Tap for full screen"
-      state.isRestPhase -> "1:00 Break • Next: Set ${state.currentSetNumber + 1}/${state.totalSets}"
-      state.currentSetNumber < state.totalSets -> "As long as possible • Tap for full screen"
-      else -> "Final set till failure • Tap for full screen"
+      state.isCompleted -> tr("All ${state.totalSets} sets to failure complete", "Alle ${state.totalSets} Sätze bis Muskelversagen fertig")
+      state.isPrepPhase -> tr("Starting Set 1/${state.totalSets} • Tap for full screen", "Start Satz 1/${state.totalSets} • Für Vollbild tippen")
+      state.isRestPhase -> tr("1:00 Break • Next: Set ${state.currentSetNumber + 1}/${state.totalSets}", "1:00 Pause • Nächster: Satz ${state.currentSetNumber + 1}/${state.totalSets}")
+      state.currentSetNumber < state.totalSets -> tr("As long as possible • Tap for full screen", "So lange wie möglich • Für Vollbild tippen")
+      else -> tr("Final set till failure • Tap for full screen", "Letzter Satz bis Muskelversagen • Für Vollbild tippen")
     },
     timeText = formatSecondsShort(state.displaySeconds),
     timeFontSize = 20.sp,
@@ -152,9 +153,9 @@ fun WodTimerTopBar(
     title = snap?.let { "${it.stageLabel} • $presetName" }.orEmpty(),
     subtitle = when {
       snap == null -> ""
-      snap.phaseKind == ActivePhaseKind.PREP -> "Get Ready • Tap for full screen"
-      snap.isCompleted -> "Complete • Tap to open"
-      else -> "Tap for full screen"
+      snap.phaseKind == ActivePhaseKind.PREP -> tr("Get Ready • Tap for full screen", "Bereit machen • Für Vollbild tippen")
+      snap.isCompleted -> tr("Complete • Tap to open", "Fertig • Zum Öffnen tippen")
+      else -> tr("Tap for full screen", "Für Vollbild tippen")
     },
     timeText = snap?.let { formatSecondsShort(it.displaySeconds) }.orEmpty(),
     counterPill = counter?.compactPill,
@@ -192,11 +193,11 @@ fun NormalRestTopBar(
     visible = state.isVisible,
     bgColor = palette.cardColor,
     fgColor = palette.onCardColor,
-    title = if (state.isCompleted) "Rest Done • ${state.exerciseName}" else "Rest • ${state.exerciseName}",
+    title = if (state.isCompleted) "${tr("Rest Done", "Pause beendet")} • ${state.exerciseName}" else "${tr("Rest", "Pause")} • ${state.exerciseName}",
     subtitle = when {
-      state.isCompleted -> "Ready for your next set"
-      !state.isRunning -> "Paused • Tap for full screen"
-      else -> "Rest countdown • Tap for full screen"
+      state.isCompleted -> tr("Ready for your next set", "Bereit für den nächsten Satz")
+      !state.isRunning -> tr("Paused • Tap for full screen", "Pausiert • Für Vollbild tippen")
+      else -> tr("Rest countdown • Tap for full screen", "Pausen-Countdown • Für Vollbild tippen")
     },
     timeText = formatSecondsShort(state.remainingSeconds),
     timeFontSize = 20.sp,
@@ -316,10 +317,10 @@ private fun FailureTopBarControlsRow(
   ) {
     if (!state.isCompleted) {
       val actionLabel = when {
-        state.isPrepPhase -> "Skip Prep → Set 1"
-        state.isRestPhase -> "Skip Rest → Set ${state.currentSetNumber + 1}"
-        state.currentSetNumber < state.totalSets -> "Failure (Start 1:00 Rest)"
-        else -> "Done"
+        state.isPrepPhase -> tr("Skip Prep → Set 1", "Vorbereitung überspr. → Satz 1")
+        state.isRestPhase -> tr("Skip Rest → Set ${state.currentSetNumber + 1}", "Pause überspr. → Satz ${state.currentSetNumber + 1}")
+        state.currentSetNumber < state.totalSets -> tr("Failure (Start 1:00 Rest)", "Versagen (1:00 Pause)")
+        else -> tr("Done", "Fertig")
       }
       if (state.isPrepPhase || state.isRestPhase) {
         FilledTonalButton(
@@ -339,7 +340,7 @@ private fun FailureTopBarControlsRow(
         ) { Text(actionLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
       }
     } else {
-      Text(text = "Log your 3-set reps below", style = MaterialTheme.typography.labelMedium, color = fgColor)
+      Text(text = tr("Log your 3-set reps below", "Trage deine 3 Sätze unten ein"), style = MaterialTheme.typography.labelMedium, color = fgColor)
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
       TopBarUtilityButtons(
@@ -412,7 +413,7 @@ private fun TopBarUtilityButtons(
 ) {
   val textColors = ButtonDefaults.textButtonColors(contentColor = fgColor)
   if (showPause) {
-    val label = if (isRunning) "Pause" else "Resume"
+    val label = if (isRunning) "Pause" else tr("Resume", "Weiter")
     if (tonalPause) {
       FilledTonalButton(
         onClick = onTogglePause,
@@ -435,7 +436,7 @@ private fun TopBarUtilityButtons(
       colors = textColors,
       contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
       modifier = Modifier.height(30.dp)
-    ) { Text("Reset", fontSize = 11.sp) }
+    ) { Text(tr("Reset", "Reset"), fontSize = 11.sp) }
   }
   TextButton(
     onClick = onDismiss,

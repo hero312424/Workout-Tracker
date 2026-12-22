@@ -24,6 +24,8 @@ import com.cyril.workouttracker.data.WorkoutTimeMode
 import com.cyril.workouttracker.data.writeUriBytesTruncated
 import com.cyril.workouttracker.hr.HeartRateConnectionState
 import com.cyril.workouttracker.hr.HeartRateMonitorCoordinator
+import com.cyril.workouttracker.i18n.AppLanguage
+import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.timer.LinkedTimerOrigin
 import com.cyril.workouttracker.timer.TimerEngine
@@ -96,7 +98,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     scope = viewModelScope,
     showNotice = ::postMessage,
     onVaultStateChanged = ::evictCleanDraftPreviews,
-    flushActiveDrafts = { repository.persistOrClearActiveDraftsNow(buildActiveDraftsSnapshot()) }
+    flushActiveDrafts = { repository.persistOrClearActiveDraftsNow(buildActiveDraftsSnapshot()) },
+    languageProvider = { appState.value.settings.appLanguage }
   )
 
   init {
@@ -107,6 +110,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       appState.collect { st ->
         HeartRateMonitorCoordinator.updateMaxHrBpm(st.settings.maxHrBpm)
+        WorkoutTimerCoordinator.updateLanguage(st.settings.appLanguage)
         if (st.templates != prevTemplates || st.latestByItem != prevLatest || st.settings != prevSettings) {
           prevTemplates = st.templates
           prevLatest = st.latestByItem
@@ -129,17 +133,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     syncController.checkForApkUpdateIfDue()
   }
 
+  private fun l(en: String, de: String): String = appState.value.settings.appLanguage.pick(en, de)
+
   fun clearSnackbar() { _snackbarNotice.value = null }
   fun postMessage(msg: String) { _snackbarNotice.value = SnackbarNotice(msg) }
   fun postUndoMessage(msg: String, onUndo: () -> Unit) {
-    _snackbarNotice.value = SnackbarNotice(message = msg, actionLabel = "Undo", onAction = onUndo)
+    _snackbarNotice.value = SnackbarNotice(message = msg, actionLabel = l("Undo", "Rückgängig"), onAction = onUndo)
   }
   fun selectTab(tab: BottomTab) { _selectedTab.value = tab }
   fun toggleExpandedItem(itemId: String) { _expandedItemId.value = if (_expandedItemId.value == itemId) null else itemId }
   fun buildExportJson(): String = SessionStateReducer.exportJson(appState.value)
   fun buildExportCsv(): String = SessionStateReducer.exportCsv(appState.value)
-  fun exportJsonToUri(uri: Uri) = exportToUri(uri, "Exported plain JSON backup.") { buildExportJson().toByteArray() }
-  fun exportCsvToUri(uri: Uri) = exportToUri(uri, "Exported CSV log.") { buildExportCsv().toByteArray() }
+  fun exportJsonToUri(uri: Uri) = exportToUri(uri, l("Exported plain JSON backup.", "JSON-Backup exportiert.")) { buildExportJson().toByteArray() }
+  fun exportCsvToUri(uri: Uri) = exportToUri(uri, l("Exported CSV log.", "CSV-Log exportiert.")) { buildExportCsv().toByteArray() }
 
   private fun exportToUri(uri: Uri, successMsg: String, buildPayload: () -> ByteArray) {
     viewModelScope.launch(Dispatchers.IO) {
@@ -148,12 +154,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
           getApplication<Application>().contentResolver,
           uri,
           buildPayload(),
-          "Unable to open destination file for export."
+          l("Unable to open destination file for export.", "Zieldatei konnte für den Export nicht geöffnet werden.")
         )
       }.onSuccess {
         postMessage(successMsg)
       }.onFailure {
-        postMessage(it.message ?: "Export failed.")
+        postMessage(it.message ?: l("Export failed.", "Export fehlgeschlagen."))
       }
     }
   }
@@ -314,10 +320,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun removeDraftItem(draftKey: String, itemId: String) =
-    removeOrSkipDraftItem(draftKey, itemId, labelPrefix = "Removed")
+    removeOrSkipDraftItem(draftKey, itemId, labelPrefix = l("Removed", "Entfernt:"))
 
   fun archiveDraftItemForToday(draftKey: String, itemId: String) =
-    removeOrSkipDraftItem(draftKey, itemId, labelPrefix = "Skipped for today:")
+    removeOrSkipDraftItem(draftKey, itemId, labelPrefix = l("Skipped for today:", "Heute übersprungen:"))
 
   private fun removeOrSkipDraftItem(draftKey: String, itemId: String, labelPrefix: String) {
     val currentList = _draftsBySlot.value[draftKey] ?: ensureDraftsForCurrentSlot()
@@ -329,7 +335,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     _activeDraftKeys.value = _activeDraftKeys.value + draftKey
     if (_expandedItemId.value == itemId) _expandedItemId.value = null
     scheduleDraftPersistenceIfActive()
-    postUndoMessage("$labelPrefix ${removed.exerciseName.ifBlank { "exercise" }}") {
+    postUndoMessage("$labelPrefix ${removed.exerciseName.ifBlank { l("exercise", "Übung") }}") {
       restoreDraftItem(draftKey, idx, removed)
     }
   }
@@ -374,6 +380,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { repository.updateMaxHrBpm(maxHrBpm) }
   }
 
+  fun updateLanguage(language: AppLanguage) {
+    viewModelScope.launch { repository.updateLanguage(language) }
+  }
+
   fun launchIntervalTimerFromDraft(context: Context, draftKey: String, item: DraftEntryInput) {
     val resolvedDraftKey = if (_draftsBySlot.value.containsKey(draftKey)) draftKey else {
       ensureDraftsForCurrentSlot()
@@ -412,7 +422,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     updateDraftItem(targetDraftKey, origin.itemId) { TimerEngine.mergeRunIntoLinkedDraft(it, finalDraft) }
     _expandedItemId.value = origin.itemId
     _selectedTab.value = BottomTab.TRAIN
-    postMessage("Applied timer result to ${finalDraft.exerciseName.trim().ifEmpty { origin.exerciseName }}.")
+    val name = finalDraft.exerciseName.trim().ifEmpty { origin.exerciseName }
+    postMessage(l("Applied timer result to $name.", "Timer-Ergebnis für $name übernommen."))
   }
 
   private fun clearSlotDraftsState(draftKey: String, slotKey: String, resetTimeMode: Boolean) {
@@ -435,7 +446,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val slotKey = currentSlotKey()
     val drafts = _draftsBySlot.value[draftKey] ?: ensureDraftsForCurrentSlot()
     if (drafts.none { it.isCompleted && it.exerciseName.isNotBlank() }) {
-      postMessage("Toggle at least one completed exercise to log.")
+      postMessage(l("Toggle at least one completed exercise to log.", "Markiere mindestens eine erledigte Übung zum Speichern."))
       return
     }
     val title = when (slotKey) {
@@ -454,7 +465,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
       HeartRateMonitorCoordinator.resetSessionHr()
       clearSlotDraftsState(draftKey, slotKey, resetTimeMode = true)
       repository.persistOrClearActiveDraftsNow(buildActiveDraftsSnapshot())
-      postMessage("Logged ${saved.entries.size} exercise(s) for ${saved.title}.")
+      val displayTitle = localizeTemplateDisplayTitle(saved.title, appState.value.settings.appLanguage)
+      postMessage(l("Logged ${saved.entries.size} exercise(s) for $displayTitle.", "${saved.entries.size} Übung(en) für $displayTitle gespeichert."))
     }
   }
 
@@ -462,7 +474,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     clearSlotDraftsState(currentDraftKey(), currentSlotKey(), resetTimeMode = false)
     HeartRateMonitorCoordinator.resetSessionHr()
     viewModelScope.launch { repository.persistOrClearActiveDraftsNow(buildActiveDraftsSnapshot()) }
-    postMessage("Cleared workout draft.")
+    postMessage(l("Cleared workout draft.", "Workout-Entwurf geleert."))
   }
 
   private fun buildActiveDraftsSnapshot(): ActiveWorkoutDraftsSnapshot? {
@@ -497,7 +509,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
       val saved = repository.commitWorkoutSession(today, null, cleanTitle, listOf(cleanDraft), hrSummary)
       if (saved != null) {
         HeartRateMonitorCoordinator.resetSessionHr()
-        postMessage("Saved timer session: ${saved.title}")
+        postMessage(l("Saved timer session: ${saved.title}", "Timer-Einheit gespeichert: ${saved.title}"))
       }
     }
   }
@@ -520,7 +532,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
       _activeDraftKeys.value = reconciledActive
       _draftsBySlot.value = reconciledDrafts
       repository.persistOrClearActiveDraftsNow(buildActiveDraftsSnapshot())
-      postMessage("Updated template ${updated.title}")
+      val displayTitle = localizeTemplateDisplayTitle(updated.title, appState.value.settings.appLanguage)
+      postMessage(l("Updated template $displayTitle", "Vorlage $displayTitle aktualisiert"))
     }
   }
 
@@ -528,7 +541,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val desired = _selectedWeek.value
     viewModelScope.launch {
       repository.flipWeekParityForToday(today, desired)
-      postMessage("Cycle updated: this week is now Week ${desired.name}.")
+      postMessage(l("Cycle updated: this week is now Week ${desired.name}.", "Zyklus aktualisiert: Diese Woche ist jetzt Woche ${desired.name}."))
     }
   }
 
@@ -536,7 +549,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       repository.deleteSession(sessionId)
       evictCleanDraftPreviews()
-      postMessage("Session deleted & progression restored.")
+      postMessage(l("Session deleted & progression restored.", "Einheit gelöscht & Progression wiederhergestellt."))
     }
   }
 
@@ -544,20 +557,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val existing = appState.value.sessions.firstOrNull { it.id == sessionId } ?: return
     val editedEntries = drafts.filter { it.exerciseName.isNotBlank() }.map { it.toLoggedEntry(existing.dateIso) }
     if (editedEntries.isEmpty()) {
-      postMessage("Session must keep at least one exercise.")
+      postMessage(l("Session must keep at least one exercise.", "Einheit muss mindestens eine Übung enthalten."))
       return
     }
     viewModelScope.launch {
       val updated = repository.updateLoggedSession(sessionId, title, editedEntries) ?: return@launch
       evictCleanDraftPreviews()
-      postMessage("Updated '${updated.title}' & progression.")
+      postMessage(l("Updated '${updated.title}' & progression.", "'${updated.title}' & Progression aktualisiert."))
     }
   }
 
   fun saveTimerPreset(preset: TimerPreset) {
     viewModelScope.launch {
       repository.saveTimerPreset(preset)
-      postMessage("Saved preset '${preset.name}'")
+      postMessage(l("Saved preset '${preset.name}'", "Preset '${preset.name}' gespeichert"))
     }
   }
 

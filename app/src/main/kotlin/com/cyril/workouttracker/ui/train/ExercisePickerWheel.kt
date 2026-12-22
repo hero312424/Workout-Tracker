@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.cyril.workouttracker.data.BlockKind
 import com.cyril.workouttracker.data.CatalogExercise
 import com.cyril.workouttracker.data.ExerciseCatalog
+import com.cyril.workouttracker.i18n.tr
 import kotlinx.coroutines.launch
 
 /**
@@ -132,7 +133,7 @@ private fun CreateExerciseHintChip(query: String) {
   val cs = MaterialTheme.colorScheme
   Surface(color = cs.secondaryContainer, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
     Text(
-      text = "+ Create \"${query.trim()}\"",
+      text = "${tr("+ Create", "+ Neu anlegen")} \"${query.trim()}\"",
       fontSize = 12.sp,
       fontWeight = FontWeight.SemiBold,
       color = cs.onSecondaryContainer,

@@ -41,6 +41,7 @@ import com.cyril.workouttracker.data.SetMode
 import com.cyril.workouttracker.data.TemplateItem
 import com.cyril.workouttracker.data.TemplateQuickImportParser
 import com.cyril.workouttracker.data.WodConfig
+import com.cyril.workouttracker.i18n.tr
 import java.util.UUID
 
 private val MANUAL_SETS_REGEX = Regex("^(\\d+)\\s*[×x]")
@@ -64,16 +65,16 @@ internal fun TemplateEditorSheetContent(
 
   Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-      Text("Edit ${template.slotId}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+      Text(tr("Edit ${template.slotId}", "${template.slotId} bearbeiten"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
       Row {
-        TextButton(onClick = onCancel) { Text("Cancel") }
+        TextButton(onClick = onCancel) { Text(tr("Cancel", "Abbrechen")) }
         Button(
           onClick = { onSave(template.copy(title = title.ifBlank { template.title }, items = items, archivedItems = archivedItems)) },
           shape = CircleShape
-        ) { Text("Save", fontWeight = FontWeight.Bold) }
+        ) { Text(tr("Save", "Speichern"), fontWeight = FontWeight.Bold) }
       }
     }
-    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Workout Title") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(tr("Workout Title", "Workout-Titel")) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
     undoRemoved?.let { (idx, removedItem) ->
       TemplateUndoBanner(removedItem.exerciseName) {
         items = items.toMutableList().apply { add(idx.coerceIn(0, size), removedItem) }
@@ -128,8 +129,8 @@ private fun TemplateUndoBanner(exerciseName: String, onUndo: () -> Unit) {
   val cs = MaterialTheme.colorScheme
   Surface(color = cs.inverseSurface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
     Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-      Text("Deleted $exerciseName", color = cs.inverseOnSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-      TextButton(onClick = onUndo) { Text("Undo", color = cs.inversePrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+      Text(tr("Deleted $exerciseName", "$exerciseName gelöscht"), color = cs.inverseOnSurface, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+      TextButton(onClick = onUndo) { Text(tr("Undo", "Rückgängig"), color = cs.inversePrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
     }
   }
 }
@@ -167,7 +168,7 @@ private fun TemplateItemsLazyList(
     if (archivedItems.isNotEmpty()) {
       item(key = "archived_header") {
         TextButton(onClick = onToggleArchived) {
-          Text(if (showArchived) "▾ Archived (${archivedItems.size})" else "▸ Archived (${archivedItems.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          Text(if (showArchived) "▾ ${tr("Archived", "Archiviert")} (${archivedItems.size})" else "▸ ${tr("Archived", "Archiviert")} (${archivedItems.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
       }
       if (showArchived) {
@@ -176,7 +177,7 @@ private fun TemplateItemsLazyList(
             Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
               Text(arch.exerciseName, fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
               Row {
-                TextButton(onClick = { onRestoreArchived(arch) }) { Text("Restore", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                TextButton(onClick = { onRestoreArchived(arch) }) { Text(tr("Restore", "Wiederherstellen"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                 TextButton(onClick = { onDeleteArchived(arch) }) { Text("✕", fontSize = 11.sp, color = cs.error) }
               }
             }
@@ -192,14 +193,14 @@ private fun BulkPasteTemplateSection(text: String, onTextChange: (String) -> Uni
   OutlinedTextField(
     value = text,
     onValueChange = onTextChange,
-    label = { Text("Bulk Paste Lines (e.g. Squat — 5D ×3 @ 100)") },
+    label = { Text(tr("Bulk Paste Lines (e.g. Squat — 5D ×3 @ 100)", "Mehrere Zeilen einfügen (z. B. Squat — 5D ×3 @ 100)")) },
     maxLines = 4,
     shape = RoundedCornerShape(12.dp),
     modifier = Modifier.fillMaxWidth()
   )
   if (text.isNotBlank()) {
     FilledTonalButton(onClick = onAppend, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-      Text("+ Append Pasted Lines (${text.lines().count { it.isNotBlank() }})")
+      Text(tr("+ Append Pasted Lines (${text.lines().count { it.isNotBlank() }})", "+ Zeilen übernehmen (${text.lines().count { it.isNotBlank() }})"))
     }
   }
 }
@@ -271,7 +272,7 @@ private fun TemplateAddExerciseCard(
           shape = CircleShape,
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
           modifier = Modifier.height(34.dp)
-        ) { Text("+ Add", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+        ) { Text(tr("+ Add", "+ Hinzufügen"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
       }
     }
   }
@@ -287,15 +288,15 @@ private fun TemplateAddCardHeader(
 ) {
   val cs = MaterialTheme.colorScheme
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-    Text("Add Exercise / WOD", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+    Text(tr("Add Exercise / WOD", "Übung / WOD hinzufügen"), style = MaterialTheme.typography.labelLarge, color = cs.primary)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
       if (showPickerButton) {
         TextButton(onClick = onTogglePicker, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
-          Text(if (showPicker) "Hide Wheel" else "Pick Saved", fontSize = 11.sp)
+          Text(if (showPicker) tr("Hide Wheel", "Auswahl ausblenden") else tr("Pick Saved", "Gespeicherte wählen"), fontSize = 11.sp)
         }
       }
       TextButton(onClick = onToggleBulkPaste, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
-        Text(if (showBulkPaste) "Hide Bulk" else "Bulk Paste", fontSize = 11.sp)
+        Text(if (showBulkPaste) tr("Hide Bulk", "Textblock ausblenden") else tr("Bulk Paste", "Mehrere einfügen"), fontSize = 11.sp)
       }
     }
   }
@@ -324,13 +325,13 @@ private fun TemplateNewItemFields(
       query = newItemName,
       onQueryChange = onNameChange,
       onSelect = onPickCatalog,
-      label = "Search or pick exercise"
+      label = tr("Search or pick exercise", "Übung suchen oder wählen")
     )
   } else {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      CompactField(if (newItemKind == BlockKind.WOD) "WOD Title" else "Exercise / Interval Name", newItemName, KeyboardType.Text, onNameChange, Modifier.weight(1.4f))
+      CompactField(if (newItemKind == BlockKind.WOD) tr("WOD Title", "WOD-Titel") else tr("Exercise / Interval Name", "Übung / Intervall-Name"), newItemName, KeyboardType.Text, onNameChange, Modifier.weight(1.4f))
       if (newItemKind != BlockKind.WOD) {
-        CompactField("Target (e.g. 2×10)", newItemTarget, KeyboardType.Text, onTargetChange, Modifier.weight(0.9f))
+        CompactField(tr("Target (e.g. 2×10)", "Ziel (z. B. 2×10)"), newItemTarget, KeyboardType.Text, onTargetChange, Modifier.weight(0.9f))
       }
     }
   }
@@ -339,7 +340,7 @@ private fun TemplateNewItemFields(
   } else if (newItemKind == BlockKind.STRENGTH) {
     SetModeSegmentedRow(selected = newItemSetMode, onSelect = onSetModeChange)
     if (newItemSetMode == SetMode.DENSE) {
-      CompactField("Quick KB Swap (optional, e.g. KB Swings)", newItemKbSwap, KeyboardType.Text, onKbSwapChange, Modifier.fillMaxWidth())
+      CompactField(tr("Quick KB Swap (optional, e.g. KB Swings)", "Quick-KB-Tausch (optional, z. B. KB Swings)"), newItemKbSwap, KeyboardType.Text, onKbSwapChange, Modifier.fillMaxWidth())
     }
   }
 }
@@ -402,7 +403,7 @@ private fun TemplateItemEditorRow(
   SwipeActionRow(
     onSwipeLeftDelete = onRemove,
     onSwipeRightArchive = onArchive,
-    rightActionLabel = "Archive",
+    rightActionLabel = tr("Archive", "Archivieren"),
     cornerRadius = 12.dp,
     modifier = Modifier.graphicsLayer { translationY = dragOffsetY }
   ) {
@@ -429,7 +430,7 @@ private fun TemplateItemEditorRow(
         }
         if (isEditingKb && item.defaultSetMode == SetMode.DENSE) {
           CompactField(
-            label = "Quick KB Swap (blank = keep 5D un-swapped)",
+            label = tr("Quick KB Swap (blank = keep 5D un-swapped)", "Quick-KB-Tausch (leer = 5D unverändert)"),
             value = item.kbSwapName,
             keyboardType = KeyboardType.Text,
             onValueChange = onUpdateKbSwap,

@@ -57,6 +57,7 @@ import com.cyril.workouttracker.data.WorkoutDraftBuilder
 import com.cyril.workouttracker.data.WorkoutTimeMode
 import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.data.parseMinutesToSeconds
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.ui.theme.AppIcons
 
 @Composable
@@ -88,7 +89,7 @@ internal fun TrainDraftExerciseItem(
   SwipeActionRow(
     onSwipeLeftDelete = { viewModel.removeDraftItem(draftKey, draft.itemId) },
     onSwipeRightArchive = { viewModel.archiveDraftItemForToday(draftKey, draft.itemId) },
-    rightActionLabel = "Skip Today"
+    rightActionLabel = tr("Skip Today", "Heute überspringen")
   ) {
     AccordionExerciseRow(
       draft = draft,
@@ -154,7 +155,7 @@ internal fun AccordionExerciseRow(
         Text(
           text = buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = cs.onSurface, fontSize = 14.sp)) {
-              append(draft.exerciseName.ifBlank { "New exercise…" })
+              append(draft.exerciseName.ifBlank { tr("New exercise…", "Neue Übung…") })
             }
             if (inlineMetrics.isNotBlank()) {
               withStyle(SpanStyle(color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Normal)) {
@@ -183,7 +184,7 @@ internal fun AccordionExerciseRow(
         Spacer(modifier = Modifier.width(6.dp))
         Icon(
           imageVector = if (isExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
-          contentDescription = if (isExpanded) "Collapse" else "Expand",
+          contentDescription = if (isExpanded) tr("Collapse", "Einklappen") else tr("Expand", "Ausklappen"),
           tint = cs.onSurfaceVariant,
           modifier = Modifier.size(16.dp)
         )
@@ -214,7 +215,7 @@ private fun ExerciseQuickActionPill(
     draft.kind == BlockKind.STRENGTH && draft.setMode == SetMode.NORMAL ->
       Triple(restPillLabel, cs.secondaryContainer to cs.onSecondaryContainer, onTriggerNormalRest)
     draft.kind == BlockKind.INTERVAL ->
-      Triple("▶ Interval", cs.primaryContainer to cs.onPrimaryContainer, onTriggerInterval)
+      Triple(tr("▶ Interval", "▶ Intervall"), cs.primaryContainer to cs.onPrimaryContainer, onTriggerInterval)
     draft.kind == BlockKind.WOD ->
       Triple("▶ WOD", cs.primaryContainer to cs.onPrimaryContainer, onTriggerWod)
     else -> null
@@ -254,15 +255,15 @@ private fun AccordionExpandedBody(
       OutlinedTextField(
         value = draft.exerciseName,
         onValueChange = { onUpdate(draft.copy(exerciseName = it, isCompleted = true)) },
-        label = { Text("Exercise Name") },
+        label = { Text(tr("Exercise Name", "Übungsname")) },
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
       )
     }
     val contextLines = buildList {
-      if (prescription.isNotBlank()) add("Target: $prescription")
-      if (latest != null && latest.difficultyNote.isNotBlank()) add("Last note: \"${latest.difficultyNote}\"")
+      if (prescription.isNotBlank()) add("${tr("Target", "Ziel")}: $prescription")
+      if (latest != null && latest.difficultyNote.isNotBlank()) add("${tr("Last note", "Letzte Notiz")}: \"${latest.difficultyNote}\"")
     }
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -285,7 +286,7 @@ private fun AccordionExpandedBody(
         color = if (historyCount > 0) cs.secondaryContainer else cs.surfaceContainerHighest
       ) {
         Text(
-          text = "History ($historyCount)",
+          text = "${tr("History", "Verlauf")} ($historyCount)",
           fontSize = 11.sp,
           fontWeight = FontWeight.SemiBold,
           color = if (historyCount > 0) cs.onSecondaryContainer else cs.onSurfaceVariant,
@@ -311,7 +312,7 @@ internal fun NextSessionSignalRow(selected: ProgressionSignal, onSelect: (Progre
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween
   ) {
-    Text("Next Session Signal", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+    Text(tr("Next Session Signal", "Signal für nächste Einheit"), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
     ProgressionSignalSelector(selected = selected, onSelect = onSelect)
   }
 }
@@ -331,7 +332,7 @@ internal fun DraftEntryFieldsEditor(
 
   when (draft.kind) {
     BlockKind.SKILL_PREP, BlockKind.PLYO -> CompactField(
-      label = if (markCompletedOnEdit) "Feel / Duration Note (optional)" else "Feel / Duration Note",
+      label = if (markCompletedOnEdit) tr("Feel / Duration Note (optional)", "Gefühl / Dauer-Notiz (optional)") else tr("Feel / Duration Note", "Gefühl / Dauer-Notiz"),
       value = draft.difficultyNote,
       keyboardType = KeyboardType.Text,
       onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
@@ -341,7 +342,7 @@ internal fun DraftEntryFieldsEditor(
       NextSessionSignalRow(draft.progressionSignal) { sig -> applyEdit { it.copy(progressionSignal = sig) } }
       PerSetStrengthEditor(draft = draft, onUpdate = onUpdate, markCompletedOnEdit = markCompletedOnEdit)
       CompactField(
-        label = "Difficulty / Setup Note",
+        label = tr("Difficulty / Setup Note", "Schwierigkeit / Setup-Notiz"),
         value = draft.difficultyNote,
         keyboardType = KeyboardType.Text,
         onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
@@ -361,17 +362,17 @@ private fun IntervalExpandedFields(
 ) {
   NextSessionSignalRow(draft.progressionSignal) { sig -> applyEdit { it.copy(progressionSignal = sig) } }
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    CompactField("Rounds", draft.intervalsText, KeyboardType.Number, { v -> applyEdit { it.copy(intervalsText = v) } }, Modifier.weight(0.8f))
-    CompactField("Work (s/m:ss)", draft.workSecText, KeyboardType.Text, { v -> applyEdit { it.copy(workSecText = v) } }, Modifier.weight(1f))
-    CompactField("Rest (s/m:ss)", draft.restSecText, KeyboardType.Text, { v -> applyEdit { it.copy(restSecText = v) } }, Modifier.weight(1f))
+    CompactField(tr("Rounds", "Runden"), draft.intervalsText, KeyboardType.Number, { v -> applyEdit { it.copy(intervalsText = v) } }, Modifier.weight(0.8f))
+    CompactField(tr("Work (s/m:ss)", "Arbeit (s/m:ss)"), draft.workSecText, KeyboardType.Text, { v -> applyEdit { it.copy(workSecText = v) } }, Modifier.weight(1f))
+    CompactField(tr("Rest (s/m:ss)", "Pause (s/m:ss)"), draft.restSecText, KeyboardType.Text, { v -> applyEdit { it.copy(restSecText = v) } }, Modifier.weight(1f))
   }
   if (showDurationField) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      CompactField("Avg Power (W)", draft.avgPowerText, KeyboardType.Number, { v -> applyEdit { it.copy(avgPowerText = v) } }, Modifier.weight(1f))
-      CompactField("Total Mins", draft.durationMinText, KeyboardType.Decimal, { v -> applyEdit { it.copy(durationMinText = v) } }, Modifier.weight(1f))
+      CompactField(tr("Avg Power (W)", "Ø Leistung (W)"), draft.avgPowerText, KeyboardType.Number, { v -> applyEdit { it.copy(avgPowerText = v) } }, Modifier.weight(1f))
+      CompactField(tr("Total Mins", "Gesamt Min."), draft.durationMinText, KeyboardType.Decimal, { v -> applyEdit { it.copy(durationMinText = v) } }, Modifier.weight(1f))
     }
     CompactField(
-      label = "Difficulty / Notes",
+      label = tr("Difficulty / Notes", "Schwierigkeit / Notizen"),
       value = draft.difficultyNote,
       keyboardType = KeyboardType.Text,
       onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
@@ -379,8 +380,8 @@ private fun IntervalExpandedFields(
     )
   } else {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      CompactField("Avg Power (W)", draft.avgPowerText, KeyboardType.Number, { v -> applyEdit { it.copy(avgPowerText = v) } }, Modifier.weight(1f))
-      CompactField("Difficulty / Notes", draft.difficultyNote, KeyboardType.Text, { v -> applyEdit { it.copy(difficultyNote = v) } }, Modifier.weight(1.5f))
+      CompactField(tr("Avg Power (W)", "Ø Leistung (W)"), draft.avgPowerText, KeyboardType.Number, { v -> applyEdit { it.copy(avgPowerText = v) } }, Modifier.weight(1f))
+      CompactField(tr("Difficulty / Notes", "Schwierigkeit / Notizen"), draft.difficultyNote, KeyboardType.Text, { v -> applyEdit { it.copy(difficultyNote = v) } }, Modifier.weight(1.5f))
     }
   }
 }
@@ -504,20 +505,20 @@ fun PerSetStrengthEditor(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween
     ) {
-      Text("Sets (${setLogs.size} · $modeTag)", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+      Text("${tr("Sets", "Sätze")} (${setLogs.size} · $modeTag)", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
       Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(
           onClick = { onUpdate(SetLogHelper.removeLastSet(draft, markCompleted = markCompletedOnEdit)) },
           enabled = setLogs.size > 1,
           contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
           modifier = Modifier.height(28.dp)
-        ) { Text("− Set", fontSize = 11.sp) }
+        ) { Text(tr("− Set", "− Satz"), fontSize = 11.sp) }
         FilledTonalButton(
           onClick = { onUpdate(SetLogHelper.addSet(draft, markCompleted = markCompletedOnEdit)) },
           enabled = setLogs.size < 12,
           contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
           modifier = Modifier.height(28.dp)
-        ) { Text("+ Set", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+        ) { Text(tr("+ Set", "+ Satz"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
       }
     }
     setLogs.forEachIndexed { idx, setEntry ->
@@ -528,14 +529,14 @@ fun PerSetStrengthEditor(
       ) {
         Text("S${idx + 1}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant, modifier = Modifier.width(26.dp))
         CompactField(
-          label = "Reps",
+          label = tr("Reps", "Wdh."),
           value = setEntry.reps,
           keyboardType = KeyboardType.Text,
           onValueChange = { onUpdate(SetLogHelper.updateSetReps(draft, idx, it, markCompleted = markCompletedOnEdit)) },
           modifier = Modifier.weight(1f)
         )
         CompactField(
-          label = "Weight (kg)",
+          label = tr("Weight (kg)", "Gewicht (kg)"),
           value = setEntry.weightKg,
           keyboardType = KeyboardType.Decimal,
           onValueChange = { onUpdate(SetLogHelper.updateSetWeight(draft, idx, it, markCompleted = markCompletedOnEdit)) },

@@ -48,6 +48,9 @@ import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.data.formatSecondsToMinutesText
 import com.cyril.workouttracker.data.parseDurationToSeconds
 import com.cyril.workouttracker.data.parseMinutesToSeconds
+import com.cyril.workouttracker.i18n.AppLanguage
+import com.cyril.workouttracker.i18n.LocalAppLanguage
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.timer.TimerEngine
 import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
@@ -57,7 +60,15 @@ import com.cyril.workouttracker.ui.train.ProgressionSignalSelector
 import com.cyril.workouttracker.ui.train.WodTimerTopBar
 import java.util.UUID
 
-internal enum class BuilderTab { EMOM, INTERVALS, FOR_TIME, AMRAP, COMBINED }
+internal enum class BuilderTab {
+  EMOM, INTERVALS, FOR_TIME, AMRAP, COMBINED;
+
+  fun chipLabel(lang: AppLanguage): String = when (this) {
+    INTERVALS -> lang.pick("INTERVALS", "INTERVALLE")
+    COMBINED -> lang.pick("COMBINED", "MIX")
+    else -> name.replace('_', ' ')
+  }
+}
 
 internal data class TimerBuilderState(
   val selectedPresetId: String? = null,
@@ -233,19 +244,20 @@ private fun TimerSetupAndPresetsView(
         horizontalArrangement = Arrangement.SpaceBetween
       ) {
         Column(modifier = Modifier.weight(1f)) {
-          Text("Parallel WOD Timer", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-          Text("Ducks Spotify volume briefly for cues without pausing music", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+          Text(tr("Parallel WOD Timer", "Paralleler WOD-Timer"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+          Text(tr("Ducks Spotify volume briefly for cues without pausing music", "Senkt Musik kurz für Signaltöne ab, ohne sie zu pausieren"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
         HeartRateHeaderPill()
       }
     }
     item {
+      val lang = LocalAppLanguage.current
       Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         BuilderTab.entries.forEach { tab ->
           FilterChip(
             selected = builder.tab == tab,
             onClick = { builder = builder.copy(tab = tab) },
-            label = { Text(tab.name.replace('_', ' '), fontSize = 12.sp) },
+            label = { Text(tab.chipLabel(lang), fontSize = 12.sp) },
             shape = CircleShape
           )
         }
@@ -268,7 +280,7 @@ private fun TimerSetupAndPresetsView(
       )
     }
     item {
-      Text("Saved Presets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+      Text(tr("Saved Presets", "Gespeicherte Presets"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     }
     items(presets, key = { it.id }) { preset ->
       SavedPresetCard(
@@ -301,8 +313,8 @@ private fun TimerBuilderCard(
     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       when (builder.tab) {
         BuilderTab.EMOM -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          CompactField("Rounds / Mins", builder.emomRounds, KeyboardType.Number, { onChange(builder.copy(emomRounds = it)) }, Modifier.weight(1f))
-          CompactField("Every (s or m:ss)", builder.emomSec, KeyboardType.Text, { onChange(builder.copy(emomSec = it)) }, Modifier.weight(1f))
+          CompactField(tr("Rounds / Mins", "Runden / Min."), builder.emomRounds, KeyboardType.Number, { onChange(builder.copy(emomRounds = it)) }, Modifier.weight(1f))
+          CompactField(tr("Every (s or m:ss)", "Alle (s / m:ss)"), builder.emomSec, KeyboardType.Text, { onChange(builder.copy(emomSec = it)) }, Modifier.weight(1f))
         }
         BuilderTab.INTERVALS -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           FilterChip(
@@ -312,37 +324,37 @@ private fun TimerBuilderCard(
             shape = CircleShape
           )
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CompactField("Intervals", builder.intRounds, KeyboardType.Number, { onChange(builder.copy(intRounds = it)) }, Modifier.weight(0.8f))
-            CompactField("Work (s/m:ss)", builder.intWork, KeyboardType.Text, { onChange(builder.copy(intWork = it)) }, Modifier.weight(1f))
-            CompactField("Rest (s/m:ss)", builder.intRest, KeyboardType.Text, { onChange(builder.copy(intRest = it)) }, Modifier.weight(1f))
+            CompactField(tr("Intervals", "Intervalle"), builder.intRounds, KeyboardType.Number, { onChange(builder.copy(intRounds = it)) }, Modifier.weight(0.8f))
+            CompactField(tr("Work (s/m:ss)", "Arbeit (s/m:ss)"), builder.intWork, KeyboardType.Text, { onChange(builder.copy(intWork = it)) }, Modifier.weight(1f))
+            CompactField(tr("Rest (s/m:ss)", "Pause (s/m:ss)"), builder.intRest, KeyboardType.Text, { onChange(builder.copy(intRest = it)) }, Modifier.weight(1f))
           }
         }
-        BuilderTab.FOR_TIME -> CompactField("Time Cap (minutes, 0 = uncapped)", builder.forTimeCapMin, KeyboardType.Decimal, { onChange(builder.copy(forTimeCapMin = it)) }, Modifier.fillMaxWidth())
-        BuilderTab.AMRAP -> CompactField("AMRAP Duration (minutes)", builder.amrapMin, KeyboardType.Decimal, { onChange(builder.copy(amrapMin = it)) }, Modifier.fillMaxWidth())
+        BuilderTab.FOR_TIME -> CompactField(tr("Time Cap (minutes, 0 = uncapped)", "Zeitlimit (Min., 0 = ohne)"), builder.forTimeCapMin, KeyboardType.Decimal, { onChange(builder.copy(forTimeCapMin = it)) }, Modifier.fillMaxWidth())
+        BuilderTab.AMRAP -> CompactField(tr("AMRAP Duration (minutes)", "AMRAP-Dauer (Minuten)"), builder.amrapMin, KeyboardType.Decimal, { onChange(builder.copy(amrapMin = it)) }, Modifier.fillMaxWidth())
         BuilderTab.COMBINED -> CombinedStagesSection(
           builder = builder,
           onChange = onChange
         )
       }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompactField("Prep (s)", builder.prepSec, KeyboardType.Number, { onChange(builder.copy(prepSec = it)) }, Modifier.weight(0.7f))
-        CompactField("Preset Name (optional)", builder.presetName, KeyboardType.Text, { onChange(builder.copy(presetName = it)) }, Modifier.weight(1.6f))
+        CompactField(tr("Prep (s)", "Vorb. (s)"), builder.prepSec, KeyboardType.Number, { onChange(builder.copy(prepSec = it)) }, Modifier.weight(0.7f))
+        CompactField(tr("Preset Name (optional)", "Preset-Name (optional)"), builder.presetName, KeyboardType.Text, { onChange(builder.copy(presetName = it)) }, Modifier.weight(1.6f))
       }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = onStart, modifier = Modifier.weight(1.3f), shape = CircleShape) {
-          Text("▶ Start Timer", fontWeight = FontWeight.Bold)
+          Text(tr("▶ Start Timer", "▶ Timer starten"), fontWeight = FontWeight.Bold)
         }
         FilledTonalButton(
           onClick = if (hasValidSelection) onUpdate else onSaveAsNew,
           modifier = Modifier.weight(1f),
           shape = CircleShape
         ) {
-          Text(if (hasValidSelection) "Update" else "Save Preset")
+          Text(if (hasValidSelection) tr("Update", "Aktualisieren") else tr("Save Preset", "Speichern"))
         }
       }
       if (hasValidSelection) {
         OutlinedButton(onClick = onSaveAsNew, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-          Text("Save as New")
+          Text(tr("Save as New", "Als neu speichern"))
         }
       }
     }
@@ -358,8 +370,8 @@ private fun CombinedStagesSection(
   val stages = builder.combinedStages
   val canAdd = stages.size < TimerBuilderState.MAX_COMBINED_STAGES
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-    Text("Chain stages (${stages.size}/${TimerBuilderState.MAX_COMBINED_STAGES})", style = MaterialTheme.typography.labelMedium, color = cs.primary)
-    Text("Total ${formatSecondsShort(builder.totalCombinedDurationSec())}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = cs.onSurfaceVariant)
+    Text("${tr("Chain stages", "Abschnitte")} (${stages.size}/${TimerBuilderState.MAX_COMBINED_STAGES})", style = MaterialTheme.typography.labelMedium, color = cs.primary)
+    Text("${tr("Total", "Gesamt")} ${formatSecondsShort(builder.totalCombinedDurationSec())}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = cs.onSurfaceVariant)
   }
   stages.forEachIndexed { idx, st ->
     CombinedStageEditorRow(
@@ -380,10 +392,10 @@ private fun CombinedStagesSection(
   val addActions: List<Pair<String, () -> TimerBuilderState>> = listOf(
     "+ EMOM" to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "EMOM", TimerStageType.EMOM, rounds = 5, intervalSec = 60)) },
     "+ Tabata" to { builder.addTabataStage() },
-    "+ Rest" to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "Transition Rest", TimerStageType.TRANSITION_REST, durationSec = 60)) },
+    tr("+ Rest", "+ Pause") to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "Transition Rest", TimerStageType.TRANSITION_REST, durationSec = 60)) },
     "+ AMRAP" to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "AMRAP", TimerStageType.AMRAP, durationSec = 480)) },
     "+ For Time" to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "For Time", TimerStageType.FOR_TIME, durationSec = 600)) },
-    "+ Intervals" to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "Intervals", TimerStageType.INTERVAL, rounds = 6, workSec = 40, restSec = 20)) }
+    tr("+ Intervals", "+ Intervalle") to { builder.addStage(TimerStageConfig(UUID.randomUUID().toString().take(5), "Intervals", TimerStageType.INTERVAL, rounds = 6, workSec = 40, restSec = 20)) }
   )
   Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     addActions.forEach { (label, action) ->
@@ -455,7 +467,7 @@ private fun CombinedStageEditorRow(
             Text("↓", fontSize = 12.sp)
           }
           TextButton(onClick = onDuplicate, enabled = canDuplicate, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(24.dp)) {
-            Text("Copy", fontSize = 11.sp)
+            Text(tr("Copy", "Kop."), fontSize = 11.sp)
           }
           TextButton(onClick = onRemove, enabled = canRemove, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(24.dp)) {
             Text("✕", fontSize = 11.sp, color = if (canRemove) cs.error else cs.onSurfaceVariant)
@@ -464,26 +476,26 @@ private fun CombinedStageEditorRow(
       }
       when (stage.type) {
         TimerStageType.EMOM -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          NumericIntField("Rounds", selectedPresetId, stage.id, stage.rounds, 1, Modifier.weight(1f)) { nr ->
+          NumericIntField(tr("Rounds", "Runden"), selectedPresetId, stage.id, stage.rounds, 1, Modifier.weight(1f)) { nr ->
             onUpdate(stage.copy(rounds = nr, label = "EMOM ${nr}×${stage.intervalSec}s"))
           }
-          NumericIntField("Every (s)", selectedPresetId, stage.id, stage.intervalSec, 1, Modifier.weight(1f)) { ns ->
+          NumericIntField(tr("Every (s)", "Alle (s)"), selectedPresetId, stage.id, stage.intervalSec, 1, Modifier.weight(1f)) { ns ->
             onUpdate(stage.copy(intervalSec = ns, label = "EMOM ${stage.rounds}×${ns}s"))
           }
         }
         TimerStageType.INTERVAL -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          NumericIntField("Rounds", selectedPresetId, stage.id, stage.rounds, 1, Modifier.weight(0.8f)) { nr ->
+          NumericIntField(tr("Rounds", "Runden"), selectedPresetId, stage.id, stage.rounds, 1, Modifier.weight(0.8f)) { nr ->
             onUpdate(stage.copy(rounds = nr, label = "Int ${nr}×${stage.workSec}/${stage.restSec}s"))
           }
-          NumericIntField("Work (s)", selectedPresetId, stage.id, stage.workSec, 1, Modifier.weight(1f)) { nw ->
+          NumericIntField(tr("Work (s)", "Arbeit (s)"), selectedPresetId, stage.id, stage.workSec, 1, Modifier.weight(1f)) { nw ->
             onUpdate(stage.copy(workSec = nw, label = "Int ${stage.rounds}×${nw}/${stage.restSec}s"))
           }
-          NumericIntField("Rest (s)", selectedPresetId, stage.id, stage.restSec, 0, Modifier.weight(1f)) { nrest ->
+          NumericIntField(tr("Rest (s)", "Pause (s)"), selectedPresetId, stage.id, stage.restSec, 0, Modifier.weight(1f)) { nrest ->
             onUpdate(stage.copy(restSec = nrest, label = "Int ${stage.rounds}×${stage.workSec}/${nrest}s"))
           }
         }
         TimerStageType.FOR_TIME, TimerStageType.AMRAP, TimerStageType.TRANSITION_REST -> NumericIntField(
-          label = if (stage.type == TimerStageType.TRANSITION_REST) "Rest (seconds)" else "Cap / Duration (seconds)",
+          label = if (stage.type == TimerStageType.TRANSITION_REST) tr("Rest (seconds)", "Pause (Sekunden)") else tr("Cap / Duration (seconds)", "Limit / Dauer (Sekunden)"),
           presetKey = selectedPresetId,
           stageKey = stage.id,
           initial = stage.durationSec,
@@ -531,11 +543,11 @@ internal fun LogTimerSessionSheetContent(
   var draft by remember { mutableStateOf(initialDraft) }
 
   Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Text("Log Timer Session", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text(tr("Log Timer Session", "Timer-Einheit speichern"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     OutlinedTextField(
       value = title,
       onValueChange = { title = it; draft = draft.copy(exerciseName = it) },
-      label = { Text("Session / Modality Name") },
+      label = { Text(tr("Session / Modality Name", "Einheit / Übungsname")) },
       singleLine = true,
       shape = RoundedCornerShape(12.dp),
       modifier = Modifier.fillMaxWidth()
@@ -545,29 +557,29 @@ internal fun LogTimerSessionSheetContent(
         Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
       }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompactField("Rounds Done", draft.wodCompletedRoundsText, KeyboardType.Number, { draft = draft.copy(wodCompletedRoundsText = it) }, Modifier.weight(1f))
-        CompactField("Total Mins", draft.durationMinText, KeyboardType.Decimal, { draft = draft.copy(durationMinText = it) }, Modifier.weight(1f))
+        CompactField(tr("Rounds Done", "Runden erledigt"), draft.wodCompletedRoundsText, KeyboardType.Number, { draft = draft.copy(wodCompletedRoundsText = it) }, Modifier.weight(1f))
+        CompactField(tr("Total Mins", "Gesamt Min."), draft.durationMinText, KeyboardType.Decimal, { draft = draft.copy(durationMinText = it) }, Modifier.weight(1f))
       }
     } else {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompactField("Intervals", draft.intervalsText, KeyboardType.Number, { draft = draft.copy(intervalsText = it) }, Modifier.weight(0.8f))
-        CompactField("Work (s)", draft.workSecText, KeyboardType.Text, { draft = draft.copy(workSecText = it) }, Modifier.weight(1f))
-        CompactField("Rest (s)", draft.restSecText, KeyboardType.Text, { draft = draft.copy(restSecText = it) }, Modifier.weight(1f))
+        CompactField(tr("Intervals", "Intervalle"), draft.intervalsText, KeyboardType.Number, { draft = draft.copy(intervalsText = it) }, Modifier.weight(0.8f))
+        CompactField(tr("Work (s)", "Arbeit (s)"), draft.workSecText, KeyboardType.Text, { draft = draft.copy(workSecText = it) }, Modifier.weight(1f))
+        CompactField(tr("Rest (s)", "Pause (s)"), draft.restSecText, KeyboardType.Text, { draft = draft.copy(restSecText = it) }, Modifier.weight(1f))
       }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompactField("Avg Power (W)", draft.avgPowerText, KeyboardType.Number, { draft = draft.copy(avgPowerText = it) }, Modifier.weight(1f))
-        CompactField("Total Mins", draft.durationMinText, KeyboardType.Decimal, { draft = draft.copy(durationMinText = it) }, Modifier.weight(1f))
+        CompactField(tr("Avg Power (W)", "Ø Leistung (W)"), draft.avgPowerText, KeyboardType.Number, { draft = draft.copy(avgPowerText = it) }, Modifier.weight(1f))
+        CompactField(tr("Total Mins", "Gesamt Min."), draft.durationMinText, KeyboardType.Decimal, { draft = draft.copy(durationMinText = it) }, Modifier.weight(1f))
       }
     }
-    CompactField("Difficulty / Splits / Feel", draft.difficultyNote, KeyboardType.Text, { draft = draft.copy(difficultyNote = it) }, Modifier.fillMaxWidth())
+    CompactField(tr("Difficulty / Splits / Feel", "Schwierigkeit / Splits / Gefühl"), draft.difficultyNote, KeyboardType.Text, { draft = draft.copy(difficultyNote = it) }, Modifier.fillMaxWidth())
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-      Text("Next Session Signal:", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+      Text(tr("Next Session Signal:", "Signal nächste Einheit:"), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
       ProgressionSignalSelector(selected = draft.progressionSignal, onSelect = { draft = draft.copy(progressionSignal = it) })
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-      TextButton(onClick = onCancel) { Text("Cancel") }
+      TextButton(onClick = onCancel) { Text(tr("Cancel", "Abbrechen")) }
       Button(onClick = { onSave(title, draft) }, shape = CircleShape) {
-        Text(if (isLinkedToTrain) "Apply to Workout" else "Save Log", fontWeight = FontWeight.Bold)
+        Text(if (isLinkedToTrain) tr("Apply to Workout", "Ins Workout übernehmen") else tr("Save Log", "Speichern"), fontWeight = FontWeight.Bold)
       }
     }
     Spacer(modifier = Modifier.height(16.dp))

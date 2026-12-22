@@ -13,6 +13,7 @@ import com.cyril.workouttracker.data.GitHubReleaseUpdater
 import com.cyril.workouttracker.data.ImportBackupResult
 import com.cyril.workouttracker.data.VaultCrypto
 import com.cyril.workouttracker.data.WorkoutRepository
+import com.cyril.workouttracker.i18n.AppLanguage
 import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -59,14 +60,17 @@ class VaultAndApkSyncController internal constructor(
   private val onVaultStateChanged: () -> Unit = {},
   private val flushActiveDrafts: suspend () -> Unit = {},
   private val isTimerRunning: () -> Boolean = { WorkoutTimerCoordinator.hasAnyRunningTimer },
-  private val nowEpochMs: () -> Long = { System.currentTimeMillis() }
+  private val nowEpochMs: () -> Long = { System.currentTimeMillis() },
+  private val languageProvider: () -> AppLanguage = { AppLanguage.EN }
 ) {
   constructor(
     application: Application, repository: WorkoutRepository, scope: CoroutineScope,
-    showNotice: (String) -> Unit, onVaultStateChanged: () -> Unit = {}, flushActiveDrafts: suspend () -> Unit = {}
+    showNotice: (String) -> Unit, onVaultStateChanged: () -> Unit = {}, flushActiveDrafts: suspend () -> Unit = {},
+    languageProvider: () -> AppLanguage = { AppLanguage.EN }
   ) : this(
     vault = repository.asVaultBackend(), apk = GitHubReleaseUpdater(application.applicationContext).asApkBackend(),
-    scope = scope, showNotice = showNotice, onVaultStateChanged = onVaultStateChanged, flushActiveDrafts = flushActiveDrafts
+    scope = scope, showNotice = showNotice, onVaultStateChanged = onVaultStateChanged,
+    flushActiveDrafts = flushActiveDrafts, languageProvider = languageProvider
   )
 
   val syncStatus: StateFlow<DriveSyncStatus> = vault.syncStatus
@@ -83,38 +87,46 @@ class VaultAndApkSyncController internal constructor(
   val backupImportState: StateFlow<BackupImportUiState> = _backupImportState.asStateFlow()
   private var backupImportJob: Job? = null
 
+  private fun l(en: String, de: String): String = languageProvider().pick(en, de)
+
   fun readStoredEncryptionKey(): String? = vault.readCurrentUnsealedKey()
   fun generateRandomKey(): String = VaultCrypto.generateStrongKey()
-  fun notifyEncryptionKeyCopied() = showNotice("Encryption key copied to clipboard.")
+  fun notifyEncryptionKeyCopied() = showNotice(l("Encryption key copied to clipboard.", "Schlüssel in die Zwischenablage kopiert."))
   fun dismissUpdateBanner(versionCode: Long) { _dismissedUpdateVersionCode.value = versionCode }
 
-  private fun <T> launchResultMessage(action: suspend () -> Result<T>, onSuccess: (T) -> String, fallbackError: String) {
-    scope.launch { action().onSuccess { showNotice(onSuccess(it)) }.onFailure { showNotice(it.message ?: fallbackError) } }
+  private fun <T> launchResultMessage(action: suspend () -> Result<T>, onSuccess: (T) -> String, fallbackError: () -> String) {
+    scope.launch { action().onSuccess { showNotice(onSuccess(it)) }.onFailure { showNotice(it.message ?: fallbackError()) } }
   }
 
-  fun saveEncryptionKey(rawKey: String) =
-    launchResultMessage({ vault.setEncryptionKey(rawKey) }, { "Encryption key sealed in Android Keystore." }, "Invalid encryption key.")
+  fun saveEncryptionKey(rawKey: String) = launchResultMessage(
+    { vault.setEncryptionKey(rawKey) },
+    { l("Encryption key sealed in Android Keystore.", "Schlüssel im Android Keystore gespeichert.") },
+    { l("Invalid encryption key.", "Ungültiger Schlüssel.") }
+  )
 
   fun onCreatedDriveVaultUri(uri: Uri) = bindNewDriveVaultUri(uri.toString())
-  internal fun bindNewDriveVaultUri(uriString: String) =
-    launchResultMessage({ vault.bindNewDriveVaultFile(uriString) }, { "Encrypted vault saved to $it" }, "Failed to create Drive vault.")
+  internal fun bindNewDriveVaultUri(uriString: String) = launchResultMessage(
+    { vault.bindNewDriveVaultFile(uriString) },
+    { l("Encrypted vault saved to $it", "Verschlüsselter Tresor gespeichert unter $it") },
+    { l("Failed to create Drive vault.", "Drive-Tresor konnte nicht erstellt werden.") }
+  )
 
   fun onOpenedExistingDriveVaultUri(uri: Uri) = openExistingDriveVaultUri(uri.toString())
   internal fun openExistingDriveVaultUri(uriString: String) = launchResultMessage(
     { vault.openAndMergeExistingDriveVaultFile(uriString) },
-    { onVaultStateChanged(); "Decrypted & synced with $it!" },
-    "Could not decrypt vault (check your encryption key)."
+    { onVaultStateChanged(); l("Decrypted & synced with $it!", "Entschlüsselt & synchronisiert mit $it!") },
+    { l("Could not decrypt vault (check your encryption key).", "Tresor konnte nicht entschlüsselt werden (Schlüssel prüfen).") }
   )
 
   fun triggerDriveVaultSync() = launchResultMessage(
     { vault.pullMergeAndPushVault() },
-    { onVaultStateChanged(); "Encrypted Google Drive vault synced." },
-    "Sync failed."
+    { onVaultStateChanged(); l("Encrypted Google Drive vault synced.", "Verschlüsselter Google-Drive-Tresor synchronisiert.") },
+    { l("Sync failed.", "Synchronisierung fehlgeschlagen.") }
   )
 
   fun unlinkDriveVault() {
     vault.unlinkDriveVault()
-    showNotice("Unlinked Google Drive file (local workouts preserved).")
+    showNotice(l("Unlinked Google Drive file (local workouts preserved).", "Google-Drive-Datei getrennt (lokale Workouts bleiben erhalten)."))
   }
 
   fun checkForApkUpdateIfDue() {
@@ -124,14 +136,14 @@ class VaultAndApkSyncController internal constructor(
   }
 
   private fun formatApkNotice(status: ApkUpdateStatus): String = when (status) {
-    is ApkUpdateStatus.UpdateAvailable -> "Update ${status.remoteVersionName} available!"
-    is ApkUpdateStatus.UpToDate -> "App is up to date (${status.installedVersionName})."
-    else -> "Checked GitHub Releases."
+    is ApkUpdateStatus.UpdateAvailable -> l("Update ${status.remoteVersionName} available!", "Update ${status.remoteVersionName} verfügbar!")
+    is ApkUpdateStatus.UpToDate -> l("App is up to date (${status.installedVersionName}).", "App ist aktuell (${status.installedVersionName}).")
+    else -> l("Checked GitHub Releases.", "GitHub-Releases geprüft.")
   }
 
   fun triggerManualApkUpdateCheck() {
     _dismissedUpdateVersionCode.value = 0L
-    launchResultMessage({ apk.checkForUpdate(force = true) }, ::formatApkNotice, "Failed to check GitHub Releases.")
+    launchResultMessage({ apk.checkForUpdate(force = true) }, ::formatApkNotice) { l("Failed to check GitHub Releases.", "GitHub-Releases konnten nicht geprüft werden.") }
   }
 
   fun launchApkUpdate(context: Context) {
@@ -139,8 +151,8 @@ class VaultAndApkSyncController internal constructor(
     scope.launch {
       flushActiveDrafts()
       apk.downloadAndBuildInstallIntent(context)
-        .onSuccess { intent -> runCatching { context.startActivity(intent) }.onFailure { showNotice(it.message ?: "Failed to launch installer.") } }
-        .onFailure { showNotice(it.message ?: "Update download failed — tap Check Now.") }
+        .onSuccess { intent -> runCatching { context.startActivity(intent) }.onFailure { showNotice(it.message ?: l("Failed to launch installer.", "Installer konnte nicht gestartet werden.")) } }
+        .onFailure { showNotice(it.message ?: l("Update download failed — tap Check Now.", "Update-Download fehlgeschlagen — tippe auf Jetzt prüfen.")) }
     }
   }
 
@@ -150,7 +162,7 @@ class VaultAndApkSyncController internal constructor(
     val cleanUri = uriString.trim()
     if (cleanUri.isEmpty()) {
       dismissBackupImportDialog()
-      showNotice("Backup file could not be opened for reading.")
+      showNotice(l("Backup file could not be opened for reading.", "Backup-Datei konnte nicht zum Lesen geöffnet werden."))
       return
     }
     backupImportJob?.cancel()
@@ -161,7 +173,12 @@ class VaultAndApkSyncController internal constructor(
           is ImportBackupResult.Success -> {
             _backupImportState.value = BackupImportUiState()
             onVaultStateChanged()
-            showNotice("Imported ${result.fileName} (${result.importedSessionsCount} sessions, ${result.populatedTemplatesCount} workouts).")
+            showNotice(
+              l(
+                "Imported ${result.fileName} (${result.importedSessionsCount} sessions, ${result.populatedTemplatesCount} workouts).",
+                "${result.fileName} importiert (${result.importedSessionsCount} Einheiten, ${result.populatedTemplatesCount} Workouts)."
+              )
+            )
           }
           is ImportBackupResult.NeedsPassphrase ->
             _backupImportState.value = BackupImportUiState(cleanUri, result.wrongKey, result.triedBoundKey, isImporting = false)
@@ -174,7 +191,7 @@ class VaultAndApkSyncController internal constructor(
         throw err
       } catch (err: Exception) {
         _backupImportState.value = BackupImportUiState()
-        showNotice(err.message ?: "Failed to read backup file.")
+        showNotice(err.message ?: l("Failed to read backup file.", "Backup-Datei konnte nicht gelesen werden."))
       } finally {
         if (backupImportJob === coroutineContext[Job]) _backupImportState.value = _backupImportState.value.copy(isImporting = false)
       }

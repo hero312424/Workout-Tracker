@@ -44,6 +44,8 @@ import com.cyril.workouttracker.AppViewModel
 import com.cyril.workouttracker.data.AppSettings
 import com.cyril.workouttracker.data.SetLogHelper
 import com.cyril.workouttracker.data.formatSecondsShort
+import com.cyril.workouttracker.i18n.AppLanguage
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.ui.hr.HeartRateSettingsCard
 import java.io.File
 import java.io.IOException
@@ -157,11 +159,13 @@ private fun rememberSettingsDocumentActions(viewModel: AppViewModel): SettingsDo
               clipData = ClipData.newRawUri("workout_logs.csv", uri)
               addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(share, "Share Workout CSV"))
+            val lang = viewModel.appState.value.settings.appLanguage
+            context.startActivity(Intent.createChooser(share, lang.pick("Share Workout CSV", "Workout-CSV teilen")))
           } catch (err: CancellationException) {
             throw err
           } catch (_: Throwable) {
-            viewModel.postMessage("Unable to share CSV file. Use CSV export instead.")
+            val lang = viewModel.appState.value.settings.appLanguage
+            viewModel.postMessage(lang.pick("Unable to share CSV file. Use CSV export instead.", "CSV-Datei konnte nicht geteilt werden. Nutze stattdessen den CSV-Export."))
           } finally {
             isSharingCsv = false
           }
@@ -184,7 +188,8 @@ fun SettingsScreen(viewModel: AppViewModel, onInstallApkUpdate: () -> Unit = {})
     contentPadding = PaddingValues(12.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp)
   ) {
-    item { Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp)) }
+    item { Text(tr("Settings", "Einstellungen"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp)) }
+    item { LanguageSettingsCard(appState.settings.appLanguage, viewModel::updateLanguage) }
     item { AutoProgressionSettingsCard(appState.settings, viewModel::updateProgressionSteps, viewModel::updateNormalRestSec) }
     item { HeartRateSettingsCard(appState.settings.maxHrBpm, viewModel::updateMaxHrBpm) }
     item { DriveVaultSyncCard(syncController = syncController, documentActions = actions) }
@@ -205,6 +210,34 @@ fun SettingsScreen(viewModel: AppViewModel, onInstallApkUpdate: () -> Unit = {})
         onDismiss = syncController::dismissBackupImportDialog,
         onSubmit = syncController::submitBackupImportPassphrase
       )
+    }
+  }
+}
+
+@Composable
+private fun LanguageSettingsCard(
+  selected: AppLanguage,
+  onSelect: (AppLanguage) -> Unit
+) {
+  val cs = MaterialTheme.colorScheme
+  Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text(tr("Language", "Sprache"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+      Text(
+        text = tr("Switch app language immediately without interrupting active workouts or timers.", "App-Sprache sofort wechseln, ohne aktive Workouts oder Timer zu unterbrechen."),
+        style = MaterialTheme.typography.bodySmall,
+        color = cs.onSurfaceVariant
+      )
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(AppLanguage.EN to "English", AppLanguage.DE to "Deutsch").forEach { (lang, label) ->
+          FilterChip(
+            selected = selected == lang,
+            onClick = { onSelect(lang) },
+            label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+            shape = CircleShape
+          )
+        }
+      }
     }
   }
 }
@@ -231,13 +264,16 @@ private fun AutoProgressionSettingsCard(
 
   Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Text("Auto-Progression (+ / −)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+      Text(tr("Auto-Progression (+ / −)", "Auto-Progression (+ / −)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
       Text(
-        text = "When a Strength exercise is logged with + or −, the next session automatically steps weight (weighted lifts) or reps (bodyweight lifts).",
+        text = tr(
+          "When a Strength exercise is logged with + or −, the next session automatically steps weight (weighted lifts) or reps (bodyweight lifts).",
+          "Wenn eine Kraftübung mit + oder − gespeichert wird, passt die nächste Einheit Gewicht (Zusatzgewicht) oder Wiederholungen (Eigengewicht) automatisch an."
+        ),
         style = MaterialTheme.typography.bodySmall,
         color = cs.onSurfaceVariant
       )
-      SliderValueHeader("Weight Step (+ / −)", "±$snappedWeightLabel kg")
+      SliderValueHeader(tr("Weight Step (+ / −)", "Gewichtsschritt (+ / −)"), "±$snappedWeightLabel kg")
       Slider(
         value = weightStepUi,
         onValueChange = { weightStepUi = it },
@@ -259,7 +295,8 @@ private fun AutoProgressionSettingsCard(
         }
       }
       HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
-      SliderValueHeader("Bodyweight Rep Step (no weight)", "±$snappedRepInt ${if (snappedRepInt == 1) "rep" else "reps"}")
+      val repUnit = if (snappedRepInt == 1) tr("rep", "Wdh.") else tr("reps", "Wdh.")
+      SliderValueHeader(tr("Bodyweight Rep Step (no weight)", "Wdh.-Schritt (Eigengewicht)"), "±$snappedRepInt $repUnit")
       Slider(
         value = repStepUi,
         onValueChange = { repStepUi = it },
@@ -289,7 +326,7 @@ private fun DefaultRestDurationSection(
   onCommitRestSec: (Int) -> Unit
 ) {
   val snappedRestSec = AppSettings.clampNormalRestSec((normalRestSecUi / 15f).roundToInt() * 15)
-  SliderValueHeader("Default Strength Rest", formatSecondsShort(snappedRestSec))
+  SliderValueHeader(tr("Default Strength Rest", "Standard-Satzpause (Kraft)"), formatSecondsShort(snappedRestSec))
   Slider(
     value = normalRestSecUi,
     onValueChange = onSliderChange,

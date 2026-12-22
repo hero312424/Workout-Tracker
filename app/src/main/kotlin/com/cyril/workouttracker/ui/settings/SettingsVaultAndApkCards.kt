@@ -49,10 +49,11 @@ import com.cyril.workouttracker.VaultAndApkSyncController
 import com.cyril.workouttracker.data.ApkUpdateStatus
 import com.cyril.workouttracker.data.DriveSyncStatus
 import com.cyril.workouttracker.data.DriveVaultConfig
+import com.cyril.workouttracker.i18n.LocalAppLanguage
+import com.cyril.workouttracker.i18n.formatApkStatusLine
+import com.cyril.workouttracker.i18n.formatDriveStatusLine
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.ui.theme.AppIcons
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun DriveVaultSyncCard(
@@ -80,9 +81,9 @@ internal fun DriveVaultSyncCard(
           Icon(AppIcons.Lock, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
           Spacer(modifier = Modifier.width(8.dp))
           Column {
-            Text("Encrypted Google Drive Sync", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(tr("Encrypted Google Drive Sync", "Verschlüsselter Google-Drive-Sync"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-              text = formatDriveStatusLine(syncStatus),
+              text = formatDriveStatusLine(syncStatus, LocalAppLanguage.current),
               style = MaterialTheme.typography.bodySmall,
               color = if (syncStatus is DriveSyncStatus.Synced) cs.primary else cs.onSurfaceVariant
             )
@@ -94,7 +95,7 @@ internal fun DriveVaultSyncCard(
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
           modifier = Modifier.height(34.dp)
         ) {
-          Text(if (showDriveVaultPanel) "Done" else "Configure", fontSize = 12.sp)
+          Text(if (showDriveVaultPanel) tr("Done", "Fertig") else tr("Configure", "Einrichten"), fontSize = 12.sp)
         }
       }
 
@@ -140,7 +141,7 @@ private fun BackupExportActionsRow(
       Text("CSV", fontSize = 12.sp)
     }
     OutlinedButton(onClick = onShareCsv, modifier = Modifier.weight(1f), shape = CircleShape) {
-      Text("Share", fontSize = 12.sp)
+      Text(tr("Share", "Teilen"), fontSize = 12.sp)
     }
   }
   FilledTonalButton(
@@ -151,9 +152,9 @@ private fun BackupExportActionsRow(
   ) {
     Text(
       text = if (backupImport.isImporting && backupImport.pendingUri == null) {
-        "Importing Backup…"
+        tr("Importing Backup…", "Importiere Backup…")
       } else {
-        "Import Backup (.wtenc / .json)"
+        tr("Import Backup (.wtenc / .json)", "Backup importieren (.wtenc / .json)")
       },
       fontSize = 12.sp,
       fontWeight = FontWeight.SemiBold
@@ -181,9 +182,9 @@ internal fun ApkUpdateSettingsCard(
         Icon(AppIcons.Download, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
-          Text("App Updates (GitHub)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+          Text(tr("App Updates (GitHub)", "App-Updates (GitHub)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
           Text(
-            text = formatApkStatusLine(apkStatus, installedVersionName),
+            text = formatApkStatusLine(apkStatus, installedVersionName, LocalAppLanguage.current),
             style = MaterialTheme.typography.bodySmall,
             color = when (apkStatus) {
               is ApkUpdateStatus.UpdateAvailable, is ApkUpdateStatus.Downloading -> cs.primary
@@ -196,7 +197,7 @@ internal fun ApkUpdateSettingsCard(
 
       if (!isConfigured) {
         Text(
-          text = "GitHub release updates are not configured in this build.",
+          text = tr("GitHub release updates are not configured in this build.", "GitHub-Release-Updates sind in diesem Build nicht konfiguriert."),
           style = MaterialTheme.typography.bodySmall,
           color = cs.onSurfaceVariant
         )
@@ -213,10 +214,10 @@ internal fun ApkUpdateSettingsCard(
             val label = when {
               downloading != null -> {
                 val pct = downloading.progressPercent?.let { " ($it%)" }.orEmpty()
-                "Downloading ${downloading.remoteVersionName}…$pct"
+                tr("Downloading ${downloading.remoteVersionName}…$pct", "Lade ${downloading.remoteVersionName} herunter…$pct")
               }
-              available != null -> "Download & Update (${available.remoteVersionName})"
-              else -> "Update"
+              available != null -> tr("Download & Update (${available.remoteVersionName})", "Herunterladen & aktualisieren (${available.remoteVersionName})")
+              else -> tr("Update", "Aktualisieren")
             }
             Text(label, fontWeight = FontWeight.Bold)
           }
@@ -227,7 +228,7 @@ internal fun ApkUpdateSettingsCard(
           modifier = Modifier.fillMaxWidth(),
           shape = CircleShape
         ) {
-          Text(if (apkStatus is ApkUpdateStatus.Checking) "Checking…" else "Check Now", fontSize = 12.sp)
+          Text(if (apkStatus is ApkUpdateStatus.Checking) tr("Checking…", "Prüfe…") else tr("Check Now", "Jetzt prüfen"), fontSize = 12.sp)
         }
       }
     }
@@ -249,15 +250,21 @@ internal fun BackupPassphraseDialog(
   AlertDialog(
     onDismissRequest = onDismiss,
     title = {
-      Text("Decrypt Backup (.wtenc)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+      Text(tr("Decrypt Backup (.wtenc)", "Backup entschlüsseln (.wtenc)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
           text = if (triedBoundKey && !wrongKey) {
-            "Your saved Drive Vault key didn't unlock this file. Enter the one-time key for this backup."
+            tr(
+              "Your saved Drive Vault key didn't unlock this file. Enter the one-time key for this backup.",
+              "Dein gespeicherter Drive-Tresor-Schlüssel konnte diese Datei nicht öffnen. Gib den Schlüssel für dieses Backup ein."
+            )
           } else {
-            "Enter the encryption key for this backup. Your saved Drive Vault key will not be changed."
+            tr(
+              "Enter the encryption key for this backup. Your saved Drive Vault key will not be changed.",
+              "Gib den Schlüssel für dieses Backup ein. Dein gespeicherter Drive-Tresor-Schlüssel bleibt unverändert."
+            )
           },
           style = MaterialTheme.typography.bodySmall,
           color = cs.onSurfaceVariant
@@ -265,7 +272,7 @@ internal fun BackupPassphraseDialog(
         OutlinedTextField(
           value = keyInput,
           onValueChange = { keyInput = it },
-          label = { Text("Backup Encryption Key") },
+          label = { Text(tr("Backup Encryption Key", "Backup-Schlüssel")) },
           singleLine = true,
           enabled = !isImporting,
           isError = wrongKey,
@@ -273,11 +280,11 @@ internal fun BackupPassphraseDialog(
           shape = RoundedCornerShape(12.dp),
           trailingIcon = {
             TextButton(onClick = { revealKey = !revealKey }) {
-              Text(if (revealKey) "Hide" else "Show", fontSize = 11.sp)
+              Text(if (revealKey) tr("Hide", "Verbergen") else tr("Show", "Anzeigen"), fontSize = 11.sp)
             }
           },
           supportingText = if (wrongKey) {
-            { Text("Wrong key — try again", color = cs.error) }
+            { Text(tr("Wrong key — try again", "Falscher Schlüssel — erneut versuchen"), color = cs.error) }
           } else null,
           modifier = Modifier.fillMaxWidth()
         )
@@ -289,11 +296,11 @@ internal fun BackupPassphraseDialog(
         enabled = keyInput.trim().isNotEmpty() && !isImporting,
         shape = CircleShape
       ) {
-        Text(if (isImporting) "Decrypting…" else "Import")
+        Text(if (isImporting) tr("Decrypting…", "Entschlüssele…") else tr("Import", "Importieren"))
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Cancel") }
+      TextButton(onClick = onDismiss) { Text(tr("Cancel", "Abbrechen")) }
     }
   )
 }
@@ -371,24 +378,24 @@ private fun VaultKeySection(
   val context = LocalContext.current
   val cs = MaterialTheme.colorScheme
 
-  Text("1. Choose Your Encryption Key (AES-256-GCM)", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+  Text(tr("1. Choose Your Encryption Key (AES-256-GCM)", "1. Schlüssel festlegen (AES-256-GCM)"), style = MaterialTheme.typography.labelLarge, color = cs.primary)
   OutlinedTextField(
     value = keyInput,
     onValueChange = onKeyChange,
-    label = { Text("Passphrase or Secret Key") },
+    label = { Text(tr("Passphrase or Secret Key", "Passphrase oder geheimer Schlüssel")) },
     singleLine = true,
     visualTransformation = if (revealKey) VisualTransformation.None else PasswordVisualTransformation(),
     shape = RoundedCornerShape(12.dp),
     trailingIcon = {
       TextButton(onClick = onToggleReveal) {
-        Text(if (revealKey) "Hide" else "Show", fontSize = 11.sp)
+        Text(if (revealKey) tr("Hide", "Verbergen") else tr("Show", "Anzeigen"), fontSize = 11.sp)
       }
     },
     modifier = Modifier.fillMaxWidth()
   )
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     FilledTonalButton(onClick = onGenerateKey, modifier = Modifier.weight(1f), shape = CircleShape) {
-      Text("Generate", fontSize = 12.sp)
+      Text(tr("Generate", "Erzeugen"), fontSize = 12.sp)
     }
     if (keyInput.isNotBlank()) {
       OutlinedButton(
@@ -407,7 +414,7 @@ private fun VaultKeySection(
         modifier = Modifier.weight(0.8f),
         shape = CircleShape
       ) {
-        Text("Copy", fontSize = 12.sp)
+        Text(tr("Copy", "Kopieren"), fontSize = 12.sp)
       }
     }
     Button(
@@ -416,7 +423,7 @@ private fun VaultKeySection(
       modifier = Modifier.weight(1f),
       shape = CircleShape
     ) {
-      Text("Save Key", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+      Text(tr("Save Key", "Speichern"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
   }
 }
@@ -431,18 +438,21 @@ private fun VaultDriveFileSection(
   onUnlink: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
-  Text("2. Select Google Drive Folder / File", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+  Text(tr("2. Select Google Drive Folder / File", "2. Google-Drive-Ordner / -Datei wählen"), style = MaterialTheme.typography.labelLarge, color = cs.primary)
   Text(
-    text = "Navigate to any folder inside Google Drive in Android's picker to create or link your encrypted .wtenc database.",
+    text = tr(
+      "Navigate to any folder inside Google Drive in Android's picker to create or link your encrypted .wtenc database.",
+      "Wähle im Android-Dateiauswahldialog einen Ordner in Google Drive, um deine verschlüsselte .wtenc-Datenbank anzulegen oder zu verknüpfen."
+    ),
     style = MaterialTheme.typography.bodySmall,
     color = cs.onSurfaceVariant
   )
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     Button(onClick = onCreateInDrive, modifier = Modifier.weight(1f), shape = CircleShape) {
-      Text("New in Drive", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+      Text(tr("New in Drive", "Neu in Drive"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
     FilledTonalButton(onClick = onOpenExistingInDrive, modifier = Modifier.weight(1f), shape = CircleShape) {
-      Text("Open Existing", fontSize = 12.sp)
+      Text(tr("Open Existing", "Vorhandene öffnen"), fontSize = 12.sp)
     }
   }
   if (vaultCfg.hasUri) {
@@ -453,49 +463,11 @@ private fun VaultDriveFileSection(
         modifier = Modifier.weight(1f),
         shape = CircleShape
       ) {
-        Text("Sync Now", fontSize = 12.sp)
+        Text(tr("Sync Now", "Jetzt syncen"), fontSize = 12.sp)
       }
       TextButton(onClick = onUnlink, modifier = Modifier.weight(0.8f)) {
-        Text("Unlink File", fontSize = 12.sp, color = cs.error)
+        Text(tr("Unlink File", "Datei trennen"), fontSize = 12.sp, color = cs.error)
       }
     }
   }
-}
-
-private fun formatApkStatusLine(
-  status: ApkUpdateStatus,
-  installedVersionName: String
-): String = when (status) {
-  ApkUpdateStatus.Unconfigured -> "Installed $installedVersionName • GitHub updates not configured"
-  ApkUpdateStatus.Checking -> "Checking GitHub Releases…"
-  is ApkUpdateStatus.UpToDate -> {
-    if (status.lastCheckedEpochMs > 0L) {
-      val time = Instant.ofEpochMilli(status.lastCheckedEpochMs)
-        .atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern("HH:mm"))
-      "Up to date (${status.installedVersionName}) • $time"
-    } else {
-      "Installed ${status.installedVersionName} • Ready to check"
-    }
-  }
-  is ApkUpdateStatus.UpdateAvailable -> "Update ${status.remoteVersionName} available • Installed ${status.installedVersionName}"
-  is ApkUpdateStatus.Downloading -> {
-    val pct = status.progressPercent?.let { " $it%" }.orEmpty()
-    "Downloading ${status.remoteVersionName}…$pct"
-  }
-  is ApkUpdateStatus.Error -> status.message
-}
-
-private fun formatDriveStatusLine(status: DriveSyncStatus): String = when (status) {
-  DriveSyncStatus.Unconfigured -> "Local only • Choose your key & Google Drive folder"
-  DriveSyncStatus.KeySetAwaitingFile -> "Key sealed • Pick a Google Drive folder next"
-  is DriveSyncStatus.FileLinkedAwaitingKey -> "Linked ${status.fileName} • Set encryption key"
-  is DriveSyncStatus.Syncing -> "Encrypting & syncing ${status.fileName}…"
-  is DriveSyncStatus.Synced -> {
-    val time = Instant.ofEpochMilli(status.lastSyncedEpochMs)
-      .atZone(ZoneId.systemDefault())
-      .format(DateTimeFormatter.ofPattern("HH:mm"))
-    "AES-256-GCM • ${status.fileName} ($time)"
-  }
-  is DriveSyncStatus.Error -> "${status.fileName}: ${status.message}"
 }

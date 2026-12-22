@@ -31,7 +31,9 @@ class WorkoutTimerService : Service() {
   override fun onCreate() {
     super.onCreate()
     ensureChannel()
-    val initial = currentNotificationModel() ?: TimerNotificationModel("Workout Timer", "Starting...", emptyList())
+    val lang = WorkoutTimerCoordinator.currentLanguage
+    val initial = currentNotificationModel()
+      ?: TimerNotificationModel("Workout Timer", lang.pick("Starting...", "Startet…"), emptyList())
     startForegroundCompat(buildNotification(initial))
   }
 
@@ -43,7 +45,8 @@ class WorkoutTimerService : Service() {
     }
     val model = currentNotificationModel()
     if (model == null) {
-      startForegroundCompat(buildNotification(TimerNotificationModel("Workout Timer", "Finished", emptyList())))
+      val finishedText = WorkoutTimerCoordinator.currentLanguage.pick("Finished", "Beendet")
+      startForegroundCompat(buildNotification(TimerNotificationModel("Workout Timer", finishedText, emptyList())))
       tickerJob?.cancel()
       syncPartialWakeLock(false)
       stopForeground(STOP_FOREGROUND_REMOVE)
@@ -88,7 +91,7 @@ class WorkoutTimerService : Service() {
   }
 
   private fun currentNotificationModel(): TimerNotificationModel? =
-    buildTimerNotificationModel(WorkoutTimerCoordinator.timerState.value)
+    buildTimerNotificationModel(WorkoutTimerCoordinator.timerState.value, WorkoutTimerCoordinator.currentLanguage)
 
   override fun onDestroy() {
     tickerJob?.cancel()
@@ -123,12 +126,16 @@ class WorkoutTimerService : Service() {
 
   private fun ensureChannel() {
     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    val lang = WorkoutTimerCoordinator.currentLanguage
     val channel = NotificationChannel(
       CHANNEL_ID,
-      "Active Workout Timers",
+      lang.pick("Active Workout Timers", "Aktive Workout-Timer"),
       NotificationManager.IMPORTANCE_LOW
     ).apply {
-      description = "Shows live countdowns for Dense sets and SmartWOD timers"
+      description = lang.pick(
+        "Shows live countdowns for Dense sets and SmartWOD timers",
+        "Zeigt Live-Countdowns für 5D-Sätze und SmartWOD-Timer"
+      )
       setShowBadge(false)
       lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     }

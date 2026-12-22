@@ -52,6 +52,10 @@ import com.cyril.workouttracker.data.SetMode
 import com.cyril.workouttracker.data.WeekParity
 import com.cyril.workouttracker.data.WeekScheduleCalculator
 import com.cyril.workouttracker.data.WodConfig
+import com.cyril.workouttracker.i18n.LocalAppLanguage
+import com.cyril.workouttracker.i18n.chipLabel
+import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.ui.history.ExerciseProgressionSheet
 import java.time.LocalDate
 
@@ -99,13 +103,14 @@ internal fun TrainOverlayDialogs(
     }
   }
   if (showWorkoutPickerSheet) {
+    val lang = LocalAppLanguage.current
     ModalBottomSheet(onDismissRequest = onDismissWorkoutPicker, containerColor = cs.surfaceContainerLow) {
       DayWorkoutPickerSheetContent(
         templates = state.templates,
         currentSlotKey = slotKey,
-        dateLabel = "${WeekScheduleCalculator.weekdayShortLabel(selectedDay)}, $displayedDate",
+        dateLabel = "${WeekScheduleCalculator.weekdayShortLabel(selectedDay, lang)}, $displayedDate",
         isOverridden = isDateOverridden,
-        scheduledDefaultTitle = state.templates[fallbackDaySlot]?.title ?: "Rest / Open",
+        scheduledDefaultTitle = localizeTemplateDisplayTitle(state.templates[fallbackDaySlot]?.title ?: "Rest / Open", lang),
         onSelectSlot = { viewModel.assignWorkoutToSelectedDate(it); onDismissWorkoutPicker(); onCloseChooser() },
         onResetToDefault = { viewModel.resetSelectedDateWorkoutToDefault(); onDismissWorkoutPicker(); onCloseChooser() },
         onSelectCustom = { viewModel.enterCustomWorkoutMode(); onDismissWorkoutPicker(); onCloseChooser() }
@@ -120,12 +125,12 @@ internal fun TrainOverlayDialogs(
   }
 }
 
-private val BLOCK_KIND_OPTIONS = listOf(
-  BlockKind.STRENGTH to "Strength",
-  BlockKind.WOD to "WOD",
-  BlockKind.PLYO to "Plyo",
-  BlockKind.INTERVAL to "Interval",
-  BlockKind.SKILL_PREP to "Skill"
+private val BLOCK_KIND_ORDER = listOf(
+  BlockKind.STRENGTH,
+  BlockKind.WOD,
+  BlockKind.PLYO,
+  BlockKind.INTERVAL,
+  BlockKind.SKILL_PREP
 )
 
 private val SET_MODE_OPTIONS = listOf(
@@ -140,12 +145,13 @@ internal fun BlockKindChipRow(
   labelFontSize: TextUnit = TextUnit.Unspecified,
   onSelect: (BlockKind) -> Unit
 ) {
+  val lang = LocalAppLanguage.current
   Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-    BLOCK_KIND_OPTIONS.forEach { (kind, label) ->
+    BLOCK_KIND_ORDER.forEach { kind ->
       FilterChip(
         selected = selected == kind,
         onClick = { onSelect(kind) },
-        label = { Text(label, fontSize = labelFontSize) },
+        label = { Text(kind.chipLabel(lang), fontSize = labelFontSize) },
         shape = CircleShape
       )
     }
@@ -178,44 +184,45 @@ internal fun DayWorkoutPickerSheetContent(
   onSelectCustom: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
+  val lang = LocalAppLanguage.current
   val selectableTemplates = remember(templates) { deduplicatedWorkoutTemplates(templates) }
 
   Column(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp)
   ) {
-    Text("Choose Workout for $dateLabel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    Text("Overrides only this date — next week resets to normal.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    Text(tr("Choose Workout for $dateLabel", "Workout für $dateLabel wählen"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Text(tr("Overrides only this date — next week resets to normal.", "Gilt nur für dieses Datum — nächste Woche läuft wieder der normale Plan."), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
     if (isOverridden) {
       FilledTonalButton(onClick = onResetToDefault, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
-        Text("Reset to Scheduled ($scheduledDefaultTitle)", fontWeight = FontWeight.SemiBold)
+        Text(tr("Reset to Scheduled ($scheduledDefaultTitle)", "Auf Plan zurücksetzen ($scheduledDefaultTitle)"), fontWeight = FontWeight.SemiBold)
       }
     }
     LazyColumn(modifier = Modifier.fillMaxWidth().height(340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       items(selectableTemplates, key = { it.slotId }) { tpl ->
         val preview = tpl.items.take(4).joinToString(", ") { it.exerciseName }
           .let { if (tpl.items.size > 4) "$it…" else it }
-          .ifBlank { "Empty template" }
+          .ifBlank { tr("Empty template", "Leere Vorlage") }
         WorkoutPickerOptionRow(
-          title = tpl.title,
+          title = localizeTemplateDisplayTitle(tpl.title, lang),
           subtitle = preview,
-          trailing = "${tpl.items.size} items",
+          trailing = "${tpl.items.size} ${tr("items", "Üb.")}",
           selected = tpl.slotId == currentSlotKey,
           onClick = { onSelectSlot(tpl.slotId) }
         )
       }
       item {
         WorkoutPickerOptionRow(
-          title = "Rest / Open Day",
+          title = tr("Rest / Open Day", "Ruhetag / Offen"),
           subtitle = null,
-          trailing = "0 items",
+          trailing = "0 ${tr("items", "Üb.")}",
           selected = currentSlotKey == DayTemplate.REST_OPEN_SLOT_ID,
           onClick = { onSelectSlot(DayTemplate.REST_OPEN_SLOT_ID) }
         )
       }
       item {
         OutlinedButton(onClick = onSelectCustom, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
-          Text("+ Custom One-Off Session")
+          Text(tr("+ Custom One-Off Session", "+ Einmaliges freies Training"))
         }
       }
     }
@@ -297,7 +304,7 @@ internal fun AddAdHocExerciseDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Add Movement / WOD") },
+    title = { Text(tr("Add Movement / WOD", "Übung / WOD hinzufügen")) },
     text = {
       Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -308,7 +315,7 @@ internal fun AddAdHocExerciseDialog(
           OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("WOD Title (e.g. EMOM Metcon)") },
+            label = { Text(tr("WOD Title (e.g. EMOM Metcon)", "WOD-Titel (z. B. EMOM Metcon)")) },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
@@ -326,7 +333,7 @@ internal fun AddAdHocExerciseDialog(
                 setMode = picked.lastSetMode
               }
             },
-            label = "Movement / Interval Name"
+            label = tr("Movement / Interval Name", "Übung / Intervall-Name")
           )
           if (kind == BlockKind.STRENGTH) {
             SetModeSegmentedRow(selected = setMode, onSelect = { setMode = it })
@@ -340,8 +347,8 @@ internal fun AddAdHocExerciseDialog(
           val resolved = name.trim().ifEmpty { if (kind == BlockKind.WOD) wodConfig.format.chipLabel() else "" }
           if (resolved.isNotBlank()) onAdd(resolved, kind, setMode, if (kind == BlockKind.WOD) wodConfig.sanitized() else null)
         }
-      ) { Text("Add") }
+      ) { Text(tr("Add", "Hinzufügen")) }
     },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Abbrechen")) } }
   )
 }

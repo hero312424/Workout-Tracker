@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cyril.workouttracker.data.DraftEntryInput
+import com.cyril.workouttracker.i18n.tr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,7 +77,7 @@ internal fun SwipeActionRow(
     backgroundContent = {
       val direction = dismissState.dismissDirection
       val (bgColor, fgColor, label, alignment) = when (direction) {
-        SwipeToDismissBoxValue.EndToStart -> Quad(cs.errorContainer, cs.onErrorContainer, "Delete", Alignment.CenterEnd)
+        SwipeToDismissBoxValue.EndToStart -> Quad(cs.errorContainer, cs.onErrorContainer, tr("Delete", "Löschen"), Alignment.CenterEnd)
         SwipeToDismissBoxValue.StartToEnd -> Quad(cs.tertiaryContainer, cs.onTertiaryContainer, rightActionLabel, Alignment.CenterStart)
         SwipeToDismissBoxValue.Settled -> Quad(Color.Transparent, Color.Transparent, "", Alignment.Center)
       }
@@ -195,7 +196,7 @@ internal fun TrainReorderDraftRow(
         onDragOffsetChanged = { dragOffsetY = it }
       )
       Text(
-        text = draft.exerciseName.ifBlank { "Untitled" },
+        text = draft.exerciseName.ifBlank { tr("Untitled", "Ohne Titel") },
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,

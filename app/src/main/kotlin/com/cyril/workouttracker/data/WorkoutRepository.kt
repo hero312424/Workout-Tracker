@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
 import com.cyril.workouttracker.hr.HeartRateSessionSummary
+import com.cyril.workouttracker.i18n.AppLanguage
 import java.io.File
 import java.time.LocalDate
 import java.util.UUID
@@ -562,5 +563,9 @@ class WorkoutRepository(private val appContext: Context) {
   suspend fun updateMaxHrBpm(maxHrBpm: Int) {
     val safeBpm = AppSettings.clampMaxHrBpm(maxHrBpm)
     persistSettingsUpdate { it.copy(maxHrBpm = safeBpm) }
+  }
+
+  suspend fun updateLanguage(language: AppLanguage) {
+    persistSettingsUpdate { it.copy(languageCode = language.code) }
   }
 }

@@ -1,5 +1,6 @@
 package com.cyril.workouttracker.data
 
+import com.cyril.workouttracker.i18n.AppLanguage
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -9,10 +10,10 @@ enum class WodFormat {
   ROUNDS,
   AMRAP;
 
-  fun chipLabel(): String = when (this) {
+  fun chipLabel(lang: AppLanguage = AppLanguage.EN): String = when (this) {
     EMOM -> "EMOM"
     FOR_TIME -> "For Time"
-    ROUNDS -> "Rounds"
+    ROUNDS -> lang.pick("Rounds", "Runden")
     AMRAP -> "AMRAP"
   }
 }
@@ -22,9 +23,9 @@ enum class EmomMode {
   ALL_PER_INTERVAL,
   ALTERNATING;
 
-  fun chipLabel(): String = when (this) {
-    ALL_PER_INTERVAL -> "All / Min"
-    ALTERNATING -> "Alternating A/B/C"
+  fun chipLabel(lang: AppLanguage = AppLanguage.EN): String = when (this) {
+    ALL_PER_INTERVAL -> lang.pick("All / Min", "Alle / Min")
+    ALTERNATING -> lang.pick("Alternating A/B/C", "Wechselnd A/B/C")
   }
 }
 

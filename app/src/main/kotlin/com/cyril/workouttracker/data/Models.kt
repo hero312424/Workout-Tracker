@@ -1,5 +1,6 @@
 package com.cyril.workouttracker.data
 
+import com.cyril.workouttracker.i18n.AppLanguage
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
@@ -33,16 +34,16 @@ enum class WorkoutTimeMode {
   PLYO_AND_5D,
   QUICK_KB;
 
-  fun chipLabel(): String = when (this) {
-    FULL -> "Full"
-    HALF_SETS -> "½ Sets"
+  fun chipLabel(lang: AppLanguage = AppLanguage.EN): String = when (this) {
+    FULL -> lang.pick("Full", "Voll")
+    HALF_SETS -> lang.pick("½ Sets", "½ Sätze")
     PLYO_AND_5D -> "Plyo + 5D"
     QUICK_KB -> "Quick KB"
   }
 
-  fun sessionSuffix(): String = when (this) {
+  fun sessionSuffix(lang: AppLanguage = AppLanguage.EN): String = when (this) {
     FULL -> ""
-    HALF_SETS -> " • ½ Sets"
+    HALF_SETS -> lang.pick(" • ½ Sets", " • ½ Sätze")
     PLYO_AND_5D -> " • Plyo + 5D"
     QUICK_KB -> " • Quick KB"
   }
@@ -325,13 +326,17 @@ data class AppSettings(
   val repStep: Int = 1,
   val normalRestSec: Int = DEFAULT_NORMAL_REST_SEC,
   val updatedAtEpochMs: Long = 0L,
-  val maxHrBpm: Int = DEFAULT_MAX_HR_BPM
+  val maxHrBpm: Int = DEFAULT_MAX_HR_BPM,
+  val languageCode: String = AppLanguage.EN.code
 ) {
+  val appLanguage: AppLanguage get() = AppLanguage.fromCode(languageCode)
+
   fun sanitized(): AppSettings = copy(
     weightStepKg = clampWeightStepKg(weightStepKg),
     repStep = clampRepStep(repStep),
     normalRestSec = clampNormalRestSec(normalRestSec),
-    maxHrBpm = clampMaxHrBpm(maxHrBpm)
+    maxHrBpm = clampMaxHrBpm(maxHrBpm),
+    languageCode = AppLanguage.fromCode(languageCode).code
   )
 
   companion object {

@@ -56,6 +56,9 @@ import com.cyril.workouttracker.data.WeekScheduleCalculator
 import com.cyril.workouttracker.data.WorkoutDraftBuilder
 import com.cyril.workouttracker.data.WorkoutTimeMode
 import com.cyril.workouttracker.data.formatSecondsShort
+import com.cyril.workouttracker.i18n.LocalAppLanguage
+import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
+import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.timer.ActiveTimerUiState
 import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
 import com.cyril.workouttracker.ui.hr.HeartRateHeaderPill
@@ -72,7 +75,8 @@ fun TrainScreen(viewModel: AppViewModel) {
   val expandedItemId by viewModel.expandedItemId.collectAsState()
   val draftsMap by viewModel.draftsBySlot.collectAsState()
   val activeDraftKeys by viewModel.activeDraftKeys.collectAsState()
-  val restPillLabel = remember(state.settings.normalRestSec) { "▶ Rest ${formatSecondsShort(AppSettings.clampNormalRestSec(state.settings.normalRestSec))}" }
+  val lang = LocalAppLanguage.current
+  val restPillLabel = remember(state.settings.normalRestSec, lang) { "▶ ${lang.pick("Rest", "Pause")} ${formatSecondsShort(AppSettings.clampNormalRestSec(state.settings.normalRestSec))}" }
 
   val slotKey = viewModel.currentSlotKey()
   val draftKey = viewModel.currentDraftKey()
@@ -102,13 +106,16 @@ fun TrainScreen(viewModel: AppViewModel) {
   var inspectingProgressionTarget by remember { mutableStateOf<Triple<String, String, BlockKind>?>(null) }
 
   val completedCount = drafts.count { it.isCompleted && it.exerciseName.isNotBlank() }
-  val headerTitle = if (isCustom) customTitle.ifBlank { "Custom Session" } else WorkoutDraftBuilder.buildSessionTitle(activeTemplate?.title ?: "Rest / Open", effectiveTimeMode)
+  val rawDayTitle = activeTemplate?.title ?: "Rest / Open"
+  val displayDayTitle = localizeTemplateDisplayTitle(rawDayTitle, lang)
+  val headerTitle = if (isCustom) localizeTemplateDisplayTitle(customTitle.ifBlank { "Custom Session" }, lang)
+  else "$displayDayTitle${effectiveTimeMode.sessionSuffix(lang)}"
 
   Column(modifier = Modifier.fillMaxSize()) {
     TrainMinimizedTimerBars(viewModel)
     TrainHeaderCard(
       viewModel, state.templates, headerTitle, selectedWeek, selectedDay, scheduledParity, isCustom, customTitle,
-      isDateOverridden, activeTemplate?.title ?: "Rest / Open", !isCustom && editableTemplate != null,
+      isDateOverridden, displayDayTitle, !isCustom && editableTemplate != null,
       completedCount == 0 && (isCustom || draftKey in activeDraftKeys), completedCount, drafts.size,
       isChoosingWorkout,
       { isChoosingWorkout = !isChoosingWorkout }, { isChoosingWorkout = false },
@@ -203,7 +210,7 @@ private fun TrainExerciseList(
     item {
       Spacer(modifier = Modifier.height(4.dp))
       FilledTonalButton(onClick = onShowAddExercise, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-        Text("+ Add Movement / WOD")
+        Text(tr("+ Add Movement / WOD", "+ Übung / WOD hinzufügen"))
       }
       Spacer(modifier = Modifier.height(12.dp))
     }
@@ -220,6 +227,7 @@ private fun TrainListControlsRow(
   onSelectTimeMode: (WorkoutTimeMode) -> Unit,
   onToggleReorder: () -> Unit
 ) {
+  val lang = LocalAppLanguage.current
   Row(
     modifier = Modifier.fillMaxWidth(),
     verticalAlignment = Alignment.CenterVertically,
@@ -234,7 +242,7 @@ private fun TrainListControlsRow(
           FilterChip(
             selected = effectiveTimeMode == mode,
             onClick = { onSelectTimeMode(mode) },
-            label = { Text(mode.chipLabel(), fontSize = 12.sp) },
+            label = { Text(mode.chipLabel(lang), fontSize = 12.sp) },
             shape = CircleShape
           )
         }
@@ -244,7 +252,7 @@ private fun TrainListControlsRow(
       FilterChip(
         selected = isReordering,
         onClick = onToggleReorder,
-        label = { Text(if (isReordering) "Done" else "Reorder", fontSize = 12.sp) },
+        label = { Text(if (isReordering) tr("Done", "Fertig") else tr("Reorder", "Sortieren"), fontSize = 12.sp) },
         shape = CircleShape
       )
     }
@@ -314,8 +322,9 @@ private fun TrainHeaderCard(
   onOpenWorkoutPicker: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
-  val subtitle = if (isCustom) "Custom Session"
-  else "Week ${selectedWeek.name} · ${WeekScheduleCalculator.weekdayShortLabel(selectedDay)}" + if (isDateOverridden) " · Swapped" else ""
+  val lang = LocalAppLanguage.current
+  val subtitle = if (isCustom) tr("Custom Session", "Freies Training")
+  else "${tr("Week", "Woche")} ${selectedWeek.name} · ${WeekScheduleCalculator.weekdayShortLabel(selectedDay, lang)}" + if (isDateOverridden) " · ${tr("Swapped", "Getauscht")}" else ""
   Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp), modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       TrainHeaderSummaryRow(
@@ -362,7 +371,7 @@ private fun TrainHeaderSummaryRow(
         Text(headerTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         Icon(
           imageVector = if (isChoosingWorkout) AppIcons.ChevronUp else AppIcons.ChevronDown,
-          contentDescription = if (isChoosingWorkout) "Hide workout chooser" else "Choose workout",
+          contentDescription = if (isChoosingWorkout) tr("Hide workout chooser", "Workout-Auswahl schließen") else tr("Choose workout", "Workout wählen"),
           tint = cs.onSurfaceVariant,
           modifier = Modifier.size(16.dp)
         )
@@ -373,11 +382,11 @@ private fun TrainHeaderSummaryRow(
       HeartRateHeaderPill(onBeforeOpen = onCloseChooser)
       if (showHeaderClear) {
         TextButton(onClick = onClear, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
-          Text("Clear", fontSize = 11.sp, color = cs.onSurfaceVariant)
+          Text(tr("Clear", "Leeren"), fontSize = 11.sp, color = cs.onSurfaceVariant)
         }
       }
       Text(
-        text = if (totalCount == 0) "Rest / Open" else "$completedCount/$totalCount done",
+        text = if (totalCount == 0) tr("Rest / Open", "Ruhetag / Offen") else "$completedCount/$totalCount ${tr("done", "erl.")}",
         style = MaterialTheme.typography.labelMedium,
         color = if (completedCount > 0) cs.primary else cs.onSurfaceVariant
       )
@@ -409,15 +418,15 @@ private fun WorkoutChooserPanel(
           FilterChip(
             selected = !isCustom && selectedWeek == parity,
             onClick = { viewModel.selectWeek(parity) },
-            label = { Text(if (scheduledParity == parity) "Week ${parity.name} •" else "Week ${parity.name}", fontSize = 12.sp) },
+            label = { Text(if (scheduledParity == parity) "${tr("Week", "Woche")} ${parity.name} •" else "${tr("Week", "Woche")} ${parity.name}", fontSize = 12.sp) },
             shape = CircleShape
           )
         }
-        FilterChip(selected = isCustom, onClick = { viewModel.enterCustomWorkoutMode() }, label = { Text("+ Custom", fontSize = 12.sp) }, shape = CircleShape)
+        FilterChip(selected = isCustom, onClick = { viewModel.enterCustomWorkoutMode() }, label = { Text(tr("+ Custom", "+ Frei"), fontSize = 12.sp) }, shape = CircleShape)
       }
       if (canEditTemplate) {
         TextButton(onClick = onOpenEditTemplate, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
-          Text("Edit", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          Text(tr("Edit", "Bearbeiten"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
       }
     }
@@ -428,9 +437,9 @@ private fun WorkoutChooserPanel(
       }
       if (selectedWeek != scheduledParity) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-          Text("Active schedule is Week ${scheduledParity.name}", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+          Text(tr("Active schedule is Week ${scheduledParity.name}", "Aktiver Plan ist Woche ${scheduledParity.name}"), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
           Text(
-            text = "Set Week ${selectedWeek.name} as current",
+            text = tr("Set Week ${selectedWeek.name} as current", "Woche ${selectedWeek.name} als aktiv setzen"),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = cs.primary,
@@ -442,7 +451,7 @@ private fun WorkoutChooserPanel(
       OutlinedTextField(
         value = customTitle,
         onValueChange = viewModel::updateCustomTitle,
-        label = { Text("Custom Session Title") },
+        label = { Text(tr("Custom Session Title", "Titel des freien Trainings")) },
         singleLine = true,
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth()
@@ -460,6 +469,7 @@ private fun WeekdayPillStrip(
   onSelectComplete: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
+  val lang = LocalAppLanguage.current
   Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     for (day in 1..7) {
       val isSelected = selectedDay == day
@@ -471,7 +481,7 @@ private fun WeekdayPillStrip(
         shape = CircleShape,
         color = when { isSelected -> cs.primaryContainer; hasItems -> cs.surfaceContainerHigh; else -> cs.surfaceContainerLowest }
       ) {
-        val shortLabel = WeekScheduleCalculator.weekdayShortLabel(day)
+        val shortLabel = WeekScheduleCalculator.weekdayShortLabel(day, lang)
         Text(
           text = if (dayOverridden) "$shortLabel•" else shortLabel,
           color = when { isSelected -> cs.onPrimaryContainer; hasItems -> cs.onSurface; else -> cs.onSurfaceVariant.copy(alpha = 0.65f) },
@@ -496,12 +506,12 @@ private fun SelectedDateWorkoutRow(
     Surface(onClick = onOpenWorkoutPicker, shape = CircleShape, color = if (isDateOverridden) cs.secondaryContainer else cs.surfaceContainerHigh) {
       Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Workout: $currentWorkoutLabel", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isDateOverridden) cs.onSecondaryContainer else cs.onSurface)
-        Icon(AppIcons.ChevronDown, contentDescription = "Choose workout", tint = if (isDateOverridden) cs.onSecondaryContainer else cs.onSurfaceVariant, modifier = Modifier.size(14.dp))
+        Icon(AppIcons.ChevronDown, contentDescription = tr("Choose workout", "Workout wählen"), tint = if (isDateOverridden) cs.onSecondaryContainer else cs.onSurfaceVariant, modifier = Modifier.size(14.dp))
       }
     }
     if (isDateOverridden) {
       TextButton(onClick = onResetDay, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(28.dp)) {
-        Text("Reset day", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(tr("Reset day", "Tag zurücksetzen"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
       }
     }
   }
@@ -523,12 +533,12 @@ private fun TrainBottomLogBar(completedCount: Int, onClear: () -> Unit, onSave: 
         horizontalArrangement = Arrangement.SpaceBetween
       ) {
         Column(modifier = Modifier.weight(1f)) {
-          Text("$completedCount logged", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-          Text("Skipped items keep last week's weights", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+          Text(tr("$completedCount logged", "$completedCount erledigt"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+          Text(tr("Skipped items keep last week's weights", "Übersprungene Übungen behalten letzte Werte"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          TextButton(onClick = onClear) { Text("Clear", fontSize = 12.sp, color = cs.onSurfaceVariant) }
-          Button(onClick = onSave, shape = CircleShape) { Text("Save Session", fontWeight = FontWeight.Bold) }
+          TextButton(onClick = onClear) { Text(tr("Clear", "Leeren"), fontSize = 12.sp, color = cs.onSurfaceVariant) }
+          Button(onClick = onSave, shape = CircleShape) { Text(tr("Save Session", "Speichern"), fontWeight = FontWeight.Bold) }
         }
       }
     }
@@ -541,23 +551,23 @@ private fun EmptyDayTonalCard(isCustom: Boolean, onAddExercise: () -> Unit, onEd
   Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text(
-        text = if (isCustom) "Add movements to your custom workout" else "No exercises in this day's template yet",
+        text = if (isCustom) tr("Add movements to your custom workout", "Übungen zum freien Training hinzufügen") else tr("No exercises in this day's template yet", "Noch keine Übungen in dieser Tagesvorlage"),
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold
       )
       if (!isCustom) {
         Text(
-          text = "Set up your recurring exercises for this day, or log a one-off movement.",
+          text = tr("Set up your recurring exercises for this day, or log a one-off movement.", "Lege deine wiederkehrenden Übungen für diesen Tag fest oder füge eine einmalige Übung hinzu."),
           style = MaterialTheme.typography.bodySmall,
           color = cs.onSurfaceVariant
         )
       }
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!isCustom) {
-          Button(onClick = onEditTemplate, shape = CircleShape) { Text("Set Up Day Template") }
-          FilledTonalButton(onClick = onAddExercise, shape = CircleShape) { Text("+ One-Off") }
+          Button(onClick = onEditTemplate, shape = CircleShape) { Text(tr("Set Up Day Template", "Vorlage einrichten")) }
+          FilledTonalButton(onClick = onAddExercise, shape = CircleShape) { Text(tr("+ One-Off", "+ Einmalig")) }
         } else {
-          Button(onClick = onAddExercise, shape = CircleShape) { Text("+ Add Movement") }
+          Button(onClick = onAddExercise, shape = CircleShape) { Text(tr("+ Add Movement", "+ Übung")) }
         }
       }
     }
