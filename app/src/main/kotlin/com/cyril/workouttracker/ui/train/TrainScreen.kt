@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,12 +18,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -393,23 +390,29 @@ private fun WorkoutChooserPanel(
   onOpenWorkoutPicker: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
+  val weekSegments = listOf(
+    SlidingPillSegment("A", if (scheduledParity == WeekParity.A) "${tr("Week", "Woche")} A •" else "${tr("Week", "Woche")} A"),
+    SlidingPillSegment("B", if (scheduledParity == WeekParity.B) "${tr("Week", "Woche")} B •" else "${tr("Week", "Woche")} B"),
+    SlidingPillSegment("CUSTOM", tr("+ Custom", "+ Frei"))
+  )
+  val activeWeekKey = if (isCustom) "CUSTOM" else selectedWeek.name
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(WeekParity.A, WeekParity.B).forEach { parity ->
-          FilterChip(
-            selected = !isCustom && selectedWeek == parity,
-            onClick = { viewModel.selectWeek(parity) },
-            label = { Text(if (scheduledParity == parity) "${tr("Week", "Woche")} ${parity.name} •" else "${tr("Week", "Woche")} ${parity.name}", fontSize = 12.sp) },
-            shape = CircleShape
-          )
-        }
-        FilterChip(selected = isCustom, onClick = { viewModel.enterCustomWorkoutMode() }, label = { Text(tr("+ Custom", "+ Frei"), fontSize = 12.sp) }, shape = CircleShape)
-      }
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      SlidingPillTrack(
+        segments = weekSegments,
+        activeKey = activeWeekKey,
+        onSelect = { key ->
+          when (key) {
+            "A" -> viewModel.selectWeek(WeekParity.A)
+            "B" -> viewModel.selectWeek(WeekParity.B)
+            "CUSTOM" -> viewModel.enterCustomWorkoutMode()
+          }
+        },
+        modifier = Modifier.weight(1f),
+        horizontalPadding = 8.dp
+      )
       if (canEditTemplate) {
-        TextButton(onClick = onOpenEditTemplate, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
-          Text(tr("Edit", "Bearbeiten"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
+        ControlsIconToggleButton(AppIcons.Wrench, tr("Edit", "Bearbeiten"), false, onOpenEditTemplate)
       }
     }
     if (!isCustom) {
@@ -450,30 +453,30 @@ private fun WeekdayPillStrip(
   selectedDay: Int,
   onSelectComplete: () -> Unit
 ) {
-  val cs = MaterialTheme.colorScheme
   val lang = LocalAppLanguage.current
-  Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-    for (day in 1..7) {
-      val isSelected = selectedDay == day
-      val effSlot = viewModel.effectiveSlotIdFor(selectedWeek, day)
-      val dayOverridden = viewModel.hasOverrideFor(selectedWeek, day)
-      val hasItems = effSlot != DayTemplate.REST_OPEN_SLOT_ID && templates[effSlot]?.items?.isNotEmpty() == true
-      Surface(
-        onClick = { viewModel.selectDayOfWeek(day); onSelectComplete() },
-        shape = CircleShape,
-        color = when { isSelected -> cs.primaryContainer; hasItems -> cs.surfaceContainerHigh; else -> cs.surfaceContainerLowest }
-      ) {
-        val shortLabel = WeekScheduleCalculator.weekdayShortLabel(day, lang)
-        Text(
-          text = if (dayOverridden) "$shortLabel•" else shortLabel,
-          color = when { isSelected -> cs.onPrimaryContainer; hasItems -> cs.onSurface; else -> cs.onSurfaceVariant.copy(alpha = 0.65f) },
-          fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-          fontSize = 12.sp,
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
-      }
-    }
+  val segments = (1..7).map { day ->
+    val effSlot = viewModel.effectiveSlotIdFor(selectedWeek, day)
+    val dayOverridden = viewModel.hasOverrideFor(selectedWeek, day)
+    val hasItems = effSlot != DayTemplate.REST_OPEN_SLOT_ID && templates[effSlot]?.items?.isNotEmpty() == true
+    val shortLabel = WeekScheduleCalculator.weekdayShortLabel(day, lang)
+    SlidingPillSegment(
+      key = day.toString(),
+      label = if (dayOverridden) "$shortLabel•" else shortLabel,
+      muted = !hasItems
+    )
   }
+  SlidingPillTrack(
+    segments = segments,
+    activeKey = selectedDay.toString(),
+    onSelect = { key ->
+      key.toIntOrNull()?.let { day ->
+        viewModel.selectDayOfWeek(day)
+        onSelectComplete()
+      }
+    },
+    modifier = Modifier.fillMaxWidth(),
+    horizontalPadding = 2.dp
+  )
 }
 
 @Composable

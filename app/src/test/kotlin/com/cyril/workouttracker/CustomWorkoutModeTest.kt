@@ -12,6 +12,7 @@ import com.cyril.workouttracker.data.VaultCrypto
 import com.cyril.workouttracker.data.WeekParity
 import com.cyril.workouttracker.data.WorkoutDraftBuilder
 import com.cyril.workouttracker.data.WorkoutTimeMode
+import com.cyril.workouttracker.ui.train.resolveSlidingSegmentKey
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -193,5 +194,25 @@ class CustomWorkoutModeTest {
     val (stripped, strippedActive) = WorkoutDraftBuilder.stripCustomModeDrafts("cm1", reconciled, nextActive)
     assertEquals(setOf(fullA1), stripped.keys)
     assertEquals(setOf(fullA1), strippedActive)
+  }
+
+  @Test
+  fun slidingPillSegmentResolutionCoversBoundsClampingAndFallback() {
+    val weekKeys = listOf("A", "B", "CUSTOM")
+    val weekBounds = mapOf("A" to (0f to 100f), "B" to (104f to 100f), "CUSTOM" to (208f to 100f))
+    assertEquals("A", resolveSlidingSegmentKey(20f, 308, weekKeys, weekBounds))
+    assertEquals("B", resolveSlidingSegmentKey(150f, 308, weekKeys, weekBounds))
+    assertEquals("CUSTOM", resolveSlidingSegmentKey(290f, 308, weekKeys, weekBounds))
+    assertEquals("A", resolveSlidingSegmentKey(-40f, 308, weekKeys, weekBounds))
+    assertEquals("CUSTOM", resolveSlidingSegmentKey(500f, 308, weekKeys, weekBounds))
+    assertEquals("B", resolveSlidingSegmentKey(103f, 308, weekKeys, weekBounds))
+
+    val dayKeys = (1..7).map { it.toString() }
+    val dayBounds = (1..7).associate { d -> d.toString() to (((d - 1) * 48f) to 46f) }
+    assertEquals("1", resolveSlidingSegmentKey(10f, 334, dayKeys, dayBounds))
+    assertEquals("4", resolveSlidingSegmentKey(160f, 334, dayKeys, dayBounds))
+    assertEquals("7", resolveSlidingSegmentKey(320f, 334, dayKeys, dayBounds))
+    assertNull(resolveSlidingSegmentKey(10f, 0, dayKeys, dayBounds))
+    assertNull(resolveSlidingSegmentKey(10f, 334, emptyList(), dayBounds))
   }
 }

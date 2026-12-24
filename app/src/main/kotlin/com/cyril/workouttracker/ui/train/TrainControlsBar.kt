@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cyril.workouttracker.data.BlockKind
@@ -137,7 +138,7 @@ internal fun TrainListControlsRow(
 }
 
 @Composable
-private fun ControlsIconToggleButton(
+internal fun ControlsIconToggleButton(
   icon: ImageVector,
   contentDescription: String,
   active: Boolean,
@@ -157,20 +158,135 @@ private fun ControlsIconToggleButton(
   }
 }
 
-private fun segmentAtX(
+internal data class SlidingPillSegment(
+  val key: String,
+  val label: String,
+  val muted: Boolean = false
+)
+
+internal fun resolveSlidingSegmentKey(
   xPx: Float,
   totalWidthPx: Int,
-  segments: List<ModeSegment>,
+  keys: List<String>,
   bounds: Map<String, Pair<Float, Float>>
-): ModeSegment? {
-  if (totalWidthPx <= 0 || segments.isEmpty()) return null
+): String? {
+  if (totalWidthPx <= 0 || keys.isEmpty()) return null
   val clamped = xPx.coerceIn(0f, totalWidthPx.toFloat())
-  return segments.firstOrNull { seg ->
-    val b = bounds[seg.key] ?: return@firstOrNull false
+  return keys.firstOrNull { key ->
+    val b = bounds[key] ?: return@firstOrNull false
     clamped >= b.first && clamped <= b.first + b.second
-  } ?: segments.minByOrNull { seg ->
-    val b = bounds[seg.key] ?: return@minByOrNull Float.MAX_VALUE
+  } ?: keys.minByOrNull { key ->
+    val b = bounds[key] ?: return@minByOrNull Float.MAX_VALUE
     abs(clamped - (b.first + b.second / 2f))
+  }
+}
+
+@Composable
+internal fun SlidingPillTrack(
+  segments: List<SlidingPillSegment>,
+  activeKey: String,
+  onSelect: (String) -> Unit,
+  modifier: Modifier = Modifier,
+  scrollable: Boolean = false,
+  horizontalPadding: Dp = 12.dp,
+  onLongClick: ((String) -> Unit)? = null
+) {
+  val cs = MaterialTheme.colorScheme
+  val density = LocalDensity.current
+  val keys = remember(segments) { segments.map { it.key } }
+  val bounds = remember { mutableStateMapOf<String, Pair<Float, Float>>() }
+  val scrollState = rememberScrollState()
+  var viewportWidthPx by remember { mutableIntStateOf(0) }
+  var draggingKey by remember { mutableStateOf<String?>(null) }
+  val targetKey = draggingKey ?: activeKey
+  val targetBounds = bounds[targetKey] ?: bounds[activeKey]
+  if (scrollable) {
+    LaunchedEffect(targetKey, targetBounds, viewportWidthPx) {
+      val (start, width) = targetBounds ?: return@LaunchedEffect
+      if (viewportWidthPx <= 0) return@LaunchedEffect
+      val left = start.toInt(); val right = (start + width).toInt()
+      if (left < scrollState.value) scrollState.animateScrollTo(left.coerceAtLeast(0))
+      else if (right > scrollState.value + viewportWidthPx) scrollState.animateScrollTo((right - viewportWidthPx).coerceAtLeast(0))
+    }
+  }
+  val thumbOffsetDp by animateDpAsState(with(density) { (targetBounds?.first ?: 0f).toDp() }, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy), label = "pillThumbOffset")
+  val thumbWidthDp by animateDpAsState(with(density) { (targetBounds?.second ?: 0f).toDp() }, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy), label = "pillThumbWidth")
+  Surface(shape = CircleShape, color = cs.surfaceContainerHigh, modifier = modifier.height(40.dp).onSizeChanged { viewportWidthPx = it.width }) {
+    val contentModifier = Modifier
+      .fillMaxWidth()
+      .let { if (scrollable) it.horizontalScroll(scrollState) else it }
+      .padding(3.dp)
+      .pointerInput(keys, activeKey, scrollable) {
+        awaitEachGesture {
+          val down = awaitFirstDown(requireUnconsumed = false)
+          val hit = resolveSlidingSegmentKey(down.position.x.coerceIn(0f, size.width.toFloat()), size.width, keys, bounds)
+          if (scrollable && scrollState.maxValue > 0 && hit != activeKey) return@awaitEachGesture
+          val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+          draggingKey = resolveSlidingSegmentKey(drag.position.x.coerceIn(0f, size.width.toFloat()), size.width, keys, bounds)
+          var pointer = drag
+          while (pointer.pressed) {
+            val event = awaitPointerEvent()
+            val next = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!next.pressed) break
+            next.consume()
+            draggingKey = resolveSlidingSegmentKey(next.position.x.coerceIn(0f, size.width.toFloat()), size.width, keys, bounds)
+            pointer = next
+          }
+          val chosen = draggingKey; draggingKey = null; if (chosen != null) onSelect(chosen)
+        }
+      }
+    Box(modifier = contentModifier) {
+      if (targetBounds != null && thumbWidthDp > 0.dp) {
+        Box(Modifier.offset(x = thumbOffsetDp).width(thumbWidthDp).fillMaxHeight().clip(CircleShape).background(cs.primary))
+      }
+      SlidingPillLabelsRow(segments, targetKey, bounds, !scrollable, horizontalPadding, onSelect, onLongClick)
+    }
+  }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SlidingPillLabelsRow(
+  segments: List<SlidingPillSegment>,
+  targetKey: String,
+  bounds: MutableMap<String, Pair<Float, Float>>,
+  equalWidth: Boolean,
+  horizontalPadding: Dp,
+  onSelect: (String) -> Unit,
+  onLongClick: ((String) -> Unit)?
+) {
+  val cs = MaterialTheme.colorScheme
+  Row(
+    modifier = if (equalWidth) Modifier.fillMaxWidth() else Modifier,
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(2.dp)
+  ) {
+    segments.forEach { segment ->
+      val isSelected = targetKey == segment.key
+      val itemModifier = (if (equalWidth) Modifier.weight(1f) else Modifier)
+        .fillMaxHeight()
+        .clip(CircleShape)
+        .onGloballyPositioned { coords -> bounds[segment.key] = coords.positionInParent().x to coords.size.width.toFloat() }
+        .combinedClickable(
+          onClick = { onSelect(segment.key) },
+          onLongClick = onLongClick?.let { cb -> { cb(segment.key) } }
+        )
+        .padding(horizontal = horizontalPadding)
+      Box(contentAlignment = Alignment.Center, modifier = itemModifier) {
+        Text(
+          text = segment.label,
+          fontSize = 12.sp,
+          fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+          color = when {
+            isSelected -> cs.onPrimary
+            segment.muted -> cs.onSurfaceVariant.copy(alpha = 0.55f)
+            else -> cs.onSurfaceVariant
+          },
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+    }
   }
 }
 
@@ -185,103 +301,37 @@ private fun SlidingWorkoutModeTrack(
   onManageCustomMode: (CustomWorkoutMode) -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val cs = MaterialTheme.colorScheme
-  val density = LocalDensity.current
+  val lang = LocalAppLanguage.current
   val segments = remember(availableTimeModes, availableCustomModes) {
     availableTimeModes.map(ModeSegment::BuiltIn) + availableCustomModes.map(ModeSegment::Custom)
   }
+  val pillSegments = remember(segments, lang) {
+    segments.map { seg ->
+      val label = when (seg) {
+        is ModeSegment.BuiltIn -> seg.mode.chipLabel(lang)
+        is ModeSegment.Custom -> seg.mode.name
+      }
+      SlidingPillSegment(seg.key, label)
+    }
+  }
   val activeKey = if (effectiveCustomMode != null) "custom_${effectiveCustomMode.id}" else "builtin_${effectiveTimeMode.name}"
-  val bounds = remember { mutableStateMapOf<String, Pair<Float, Float>>() }
-  val scrollState = rememberScrollState()
-  var viewportWidthPx by remember { mutableIntStateOf(0) }
-  var draggingKey by remember { mutableStateOf<String?>(null) }
-  val targetKey = draggingKey ?: activeKey
-  val targetBounds = bounds[targetKey] ?: bounds[activeKey]
-  LaunchedEffect(targetKey, targetBounds, viewportWidthPx) {
-    val (start, width) = targetBounds ?: return@LaunchedEffect
-    if (viewportWidthPx <= 0) return@LaunchedEffect
-    val left = start.toInt(); val right = (start + width).toInt()
-    if (left < scrollState.value) scrollState.animateScrollTo(left.coerceAtLeast(0))
-    else if (right > scrollState.value + viewportWidthPx) scrollState.animateScrollTo((right - viewportWidthPx).coerceAtLeast(0))
-  }
-  val thumbOffsetDp by animateDpAsState(with(density) { (targetBounds?.first ?: 0f).toDp() }, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy), label = "modeThumbOffset")
-  val thumbWidthDp by animateDpAsState(with(density) { (targetBounds?.second ?: 0f).toDp() }, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy), label = "modeThumbWidth")
-  fun dispatch(seg: ModeSegment?) { when (seg) { is ModeSegment.BuiltIn -> onSelectTimeMode(seg.mode); is ModeSegment.Custom -> onSelectCustomMode(seg.mode); null -> Unit } }
-  Surface(shape = CircleShape, color = cs.surfaceContainerHigh, modifier = modifier.height(40.dp).onSizeChanged { viewportWidthPx = it.width }) {
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(scrollState)
-        .padding(3.dp)
-        .pointerInput(segments, activeKey) {
-          awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val hit = segmentAtX(down.position.x.coerceIn(0f, size.width.toFloat()), size.width, segments, bounds)
-            if (scrollState.maxValue > 0 && hit?.key != activeKey) return@awaitEachGesture
-            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
-            draggingKey = segmentAtX(drag.position.x.coerceIn(0f, size.width.toFloat()), size.width, segments, bounds)?.key
-            var pointer = drag
-            while (pointer.pressed) {
-              val event = awaitPointerEvent()
-              val next = event.changes.firstOrNull { it.id == down.id } ?: break
-              if (!next.pressed) break
-              next.consume()
-              draggingKey = segmentAtX(next.position.x.coerceIn(0f, size.width.toFloat()), size.width, segments, bounds)?.key
-              pointer = next
-            }
-            val chosen = segments.firstOrNull { it.key == draggingKey }; draggingKey = null; dispatch(chosen)
-          }
-        }
-    ) {
-      if (targetBounds != null && thumbWidthDp > 0.dp) {
-        Box(Modifier.offset(x = thumbOffsetDp).width(thumbWidthDp).fillMaxHeight().clip(CircleShape).background(cs.primary))
+  SlidingPillTrack(
+    segments = pillSegments,
+    activeKey = activeKey,
+    onSelect = { key ->
+      when (val seg = segments.firstOrNull { it.key == key }) {
+        is ModeSegment.BuiltIn -> onSelectTimeMode(seg.mode)
+        is ModeSegment.Custom -> onSelectCustomMode(seg.mode)
+        null -> Unit
       }
-      ModeSegmentLabelsRow(segments, targetKey, bounds, ::dispatch, onManageCustomMode)
+    },
+    modifier = modifier,
+    scrollable = true,
+    onLongClick = { key ->
+      val custom = (segments.firstOrNull { it.key == key } as? ModeSegment.Custom)?.mode
+      if (custom != null) onManageCustomMode(custom)
     }
-  }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ModeSegmentLabelsRow(
-  segments: List<ModeSegment>,
-  targetKey: String,
-  bounds: MutableMap<String, Pair<Float, Float>>,
-  onSelect: (ModeSegment) -> Unit,
-  onManageCustomMode: (CustomWorkoutMode) -> Unit
-) {
-  val cs = MaterialTheme.colorScheme
-  val lang = LocalAppLanguage.current
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-    segments.forEach { segment ->
-      val isSelected = targetKey == segment.key
-      val label = when (segment) {
-        is ModeSegment.BuiltIn -> segment.mode.chipLabel(lang)
-        is ModeSegment.Custom -> segment.mode.name
-      }
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-          .fillMaxHeight()
-          .clip(CircleShape)
-          .onGloballyPositioned { coords -> bounds[segment.key] = coords.positionInParent().x to coords.size.width.toFloat() }
-          .combinedClickable(
-            onClick = { onSelect(segment) },
-            onLongClick = if (segment is ModeSegment.Custom) ({ onManageCustomMode(segment.mode) }) else null
-          )
-          .padding(horizontal = 12.dp)
-      ) {
-        Text(
-          text = label,
-          fontSize = 12.sp,
-          fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-          color = if (isSelected) cs.onPrimary else cs.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-      }
-    }
-  }
+  )
 }
 
 @Composable
