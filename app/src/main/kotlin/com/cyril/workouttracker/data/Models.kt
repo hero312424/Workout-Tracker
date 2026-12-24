@@ -294,6 +294,16 @@ data class WorkoutSession(
 }
 
 @Serializable
+data class CustomWorkoutMode(
+  val id: String,
+  val name: String,
+  val kinds: Set<BlockKind>,
+  val strengthSetModes: Set<SetMode> = SetMode.entries.toSet(),
+  val halveNormalSets: Boolean = false,
+  val updatedAtEpochMs: Long = 0L
+)
+
+@Serializable
 data class ActiveWorkoutDraftsSnapshot(
   val draftsBySlot: Map<String, List<DraftEntryInput>> = emptyMap(),
   val isCustomMode: Boolean = false,
@@ -301,6 +311,7 @@ data class ActiveWorkoutDraftsSnapshot(
   val selectedWeek: WeekParity? = null,
   val selectedDayOfWeek: Int? = null,
   val selectedTimeMode: WorkoutTimeMode = WorkoutTimeMode.FULL,
+  val selectedCustomModeId: String? = null,
   val savedAtEpochMs: Long = 0L
 )
 
@@ -425,6 +436,8 @@ data class PersistedAppState(
   val seedBaselines: Map<String, LoggedEntry> = emptyMap(),
   val latestByItem: Map<String, LoggedEntry> = emptyMap(),
   val timerPresets: List<TimerPreset> = emptyList(),
+  val customWorkoutModes: List<CustomWorkoutMode> = emptyList(),
   val deletedSessionIds: Map<String, Long> = emptyMap(),
-  val deletedPresetIds: Map<String, Long> = emptyMap()
+  val deletedPresetIds: Map<String, Long> = emptyMap(),
+  val deletedCustomModeIds: Map<String, Long> = emptyMap()
 )

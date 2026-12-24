@@ -45,6 +45,7 @@ import com.cyril.workouttracker.AppViewModel
 import com.cyril.workouttracker.data.AppSettings
 import com.cyril.workouttracker.data.BlockKind
 import com.cyril.workouttracker.data.CatalogExercise
+import com.cyril.workouttracker.data.CustomWorkoutMode
 import com.cyril.workouttracker.data.DayTemplate
 import com.cyril.workouttracker.data.DraftEntryInput
 import com.cyril.workouttracker.data.ExerciseCatalog
@@ -73,6 +74,7 @@ internal fun TrainDraftExerciseItem(
   draftKey: String,
   draft: DraftEntryInput,
   effectiveTimeMode: WorkoutTimeMode,
+  effectiveCustomMode: CustomWorkoutMode? = null,
   isCustom: Boolean,
   isExpanded: Boolean,
   onCloseChooser: () -> Unit,
@@ -107,7 +109,7 @@ internal fun TrainDraftExerciseItem(
     AccordionExerciseRow(
       draft = draft,
       catalog = catalog,
-      prescription = WorkoutDraftBuilder.prescriptionForDraft(templateItem, draft, effectiveTimeMode),
+      prescription = WorkoutDraftBuilder.prescriptionForDraft(templateItem, draft, effectiveTimeMode, effectiveCustomMode),
       latest = latest,
       historyCount = historyCount,
       isNewPr = isNewPr,

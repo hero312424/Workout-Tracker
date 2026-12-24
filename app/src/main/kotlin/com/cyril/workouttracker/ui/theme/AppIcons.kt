@@ -96,6 +96,29 @@ object AppIcons {
     }
   }
 
+  val Plus: ImageVector by lazy {
+    strokeIcon("Plus") {
+      moveTo(12f, 5f); lineTo(12f, 19f)
+      moveTo(5f, 12f); lineTo(19f, 12f)
+    }
+  }
+
+  val Wrench: ImageVector by lazy {
+    strokeIcon("Wrench") {
+      moveTo(14.7f, 6.3f)
+      arcToRelative(1f, 1f, 0f, false, false, 0f, 1.4f)
+      lineTo(16.3f, 9.3f)
+      arcToRelative(1f, 1f, 0f, false, false, 1.4f, 0f)
+      lineTo(20.5f, 6.5f)
+      arcToRelative(5f, 5f, 0f, false, true, -6.5f, 6.5f)
+      lineTo(7f, 20f)
+      arcToRelative(2.1f, 2.1f, 0f, false, true, -3f, -3f)
+      lineTo(11f, 10f)
+      arcToRelative(5f, 5f, 0f, false, true, 6.5f, -6.5f)
+      close()
+    }
+  }
+
   private fun strokeIcon(
     name: String,
     block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit

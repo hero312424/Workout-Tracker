@@ -547,6 +547,14 @@ class WorkoutRepository(private val appContext: Context) {
     SessionStateReducer.deleteTimerPreset(current, presetId, System.currentTimeMillis())
   }
 
+  suspend fun saveCustomWorkoutMode(mode: CustomWorkoutMode) = mutateStateAndSync { current ->
+    SessionStateReducer.saveCustomWorkoutMode(current, mode, System.currentTimeMillis())
+  }
+
+  suspend fun deleteCustomWorkoutMode(modeId: String) = mutateStateAndSync { current ->
+    SessionStateReducer.deleteCustomWorkoutMode(current, modeId, System.currentTimeMillis())
+  }
+
   private suspend fun persistSettingsUpdate(transform: (AppSettings) -> AppSettings) = mutateStateAndSync { current ->
     current.copy(settings = transform(current.settings).copy(updatedAtEpochMs = System.currentTimeMillis()))
   }

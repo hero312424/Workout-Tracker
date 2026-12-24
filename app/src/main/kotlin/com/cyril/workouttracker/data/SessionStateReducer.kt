@@ -46,8 +46,10 @@ object SessionStateReducer {
     "seedBaselines",
     "latestByItem",
     "timerPresets",
+    "customWorkoutModes",
     "deletedSessionIds",
-    "deletedPresetIds"
+    "deletedPresetIds",
+    "deletedCustomModeIds"
   )
 
   private val prettyJson = Json {
@@ -156,6 +158,34 @@ object SessionStateReducer {
     return current.copy(
       timerPresets = current.timerPresets.filterNot { it.id == presetId },
       deletedPresetIds = recordTombstone(current.deletedPresetIds, presetId, maxOf(nowEpochMs, deletedItemTs))
+    )
+  }
+
+  fun saveCustomWorkoutMode(
+    current: PersistedAppState,
+    mode: CustomWorkoutMode,
+    nowEpochMs: Long = System.currentTimeMillis()
+  ): PersistedAppState {
+    val stamped = mode.copy(updatedAtEpochMs = nowEpochMs)
+    val deletedAt = current.deletedCustomModeIds[stamped.id]
+    val nextTombstones = if (deletedAt != null && stamped.updatedAtEpochMs > deletedAt) {
+      current.deletedCustomModeIds - stamped.id
+    } else current.deletedCustomModeIds
+    return current.copy(
+      customWorkoutModes = current.customWorkoutModes.filterNot { it.id == stamped.id } + stamped,
+      deletedCustomModeIds = nextTombstones
+    )
+  }
+
+  fun deleteCustomWorkoutMode(
+    current: PersistedAppState,
+    modeId: String,
+    nowEpochMs: Long = System.currentTimeMillis()
+  ): PersistedAppState {
+    val deletedItemTs = current.customWorkoutModes.firstOrNull { it.id == modeId }?.updatedAtEpochMs ?: Long.MIN_VALUE
+    return current.copy(
+      customWorkoutModes = current.customWorkoutModes.filterNot { it.id == modeId },
+      deletedCustomModeIds = recordTombstone(current.deletedCustomModeIds, modeId, maxOf(nowEpochMs, deletedItemTs))
     )
   }
 
@@ -330,6 +360,13 @@ object SessionStateReducer {
       timestampOf = { it.updatedAtEpochMs }
     )
 
+    val (mergedCustomModes, mergedDeletedCustomModes) = reconcileWithTombstones(
+      local.customWorkoutModes, remote.customWorkoutModes,
+      local.deletedCustomModeIds, remote.deletedCustomModeIds,
+      idOf = { it.id },
+      timestampOf = { it.updatedAtEpochMs }
+    )
+
     val winnerSettings = if (remote.settings.updatedAtEpochMs > local.settings.updatedAtEpochMs) {
       remote.settings
     } else {
@@ -348,8 +385,10 @@ object SessionStateReducer {
       seedBaselines = mergedSeedBaselines,
       latestByItem = mergedLatest,
       timerPresets = mergedPresets,
+      customWorkoutModes = mergedCustomModes,
       deletedSessionIds = mergedDeletedSessions,
-      deletedPresetIds = mergedDeletedPresets
+      deletedPresetIds = mergedDeletedPresets,
+      deletedCustomModeIds = mergedDeletedCustomModes
     )
   }
 

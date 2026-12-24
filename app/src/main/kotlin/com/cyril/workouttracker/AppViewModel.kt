@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.cyril.workouttracker.data.ActiveWorkoutDraftsSnapshot
 import com.cyril.workouttracker.data.AppSettings
 import com.cyril.workouttracker.data.BlockKind
+import com.cyril.workouttracker.data.CustomWorkoutMode
 import com.cyril.workouttracker.data.DayTemplate
 import com.cyril.workouttracker.data.DraftEntryInput
 import com.cyril.workouttracker.data.PersistedAppState
@@ -73,6 +74,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _selectedTimeMode = MutableStateFlow(initialDraftSnapshot?.selectedTimeMode ?: WorkoutTimeMode.FULL)
   val selectedTimeMode: StateFlow<WorkoutTimeMode> = _selectedTimeMode.asStateFlow()
+  private val _selectedCustomModeId = MutableStateFlow(initialDraftSnapshot?.selectedCustomModeId)
+  val selectedCustomModeId: StateFlow<String?> = _selectedCustomModeId.asStateFlow()
 
   private val _isCustomMode = MutableStateFlow(initialDraftSnapshot?.isCustomMode ?: false)
   val isCustomMode: StateFlow<Boolean> = _isCustomMode.asStateFlow()
@@ -166,11 +169,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  private fun resetSlotSelectionUi() {
-    _isCustomMode.value = false
-    _expandedItemId.value = null
-    _selectedTimeMode.value = WorkoutTimeMode.FULL
-  }
+  private fun resetSlotSelectionUi() { _isCustomMode.value = false; _expandedItemId.value = null; _selectedTimeMode.value = WorkoutTimeMode.FULL; _selectedCustomModeId.value = null }
 
   private fun evictCleanDraftPreviews() {
     _draftsBySlot.value = _draftsBySlot.value.filterKeys { it in _activeDraftKeys.value }
@@ -184,7 +183,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
   fun selectWeek(week: WeekParity) { resetSlotSelectionUi(); _selectedWeek.value = week; scheduleDraftPersistenceIfActive() }
   fun selectDayOfWeek(day: Int) { resetSlotSelectionUi(); _selectedDayOfWeek.value = day.coerceIn(1, 7); scheduleDraftPersistenceIfActive() }
-  fun selectTimeMode(mode: WorkoutTimeMode) { _expandedItemId.value = null; _selectedTimeMode.value = mode; scheduleDraftPersistenceIfActive() }
+  fun selectTimeMode(mode: WorkoutTimeMode) { _expandedItemId.value = null; _selectedCustomModeId.value = null; _selectedTimeMode.value = mode; scheduleDraftPersistenceIfActive() }
+  fun selectCustomMode(modeId: String) { _expandedItemId.value = null; _selectedCustomModeId.value = modeId; scheduleDraftPersistenceIfActive() }
+  fun saveCustomWorkoutMode(mode: CustomWorkoutMode) { viewModelScope.launch { repository.saveCustomWorkoutMode(mode); val (nd, na) = WorkoutDraftBuilder.reconcileDraftsOnCustomModeSave(mode, appState.value, _draftsBySlot.value, _activeDraftKeys.value); _activeDraftKeys.value = na; _draftsBySlot.value = nd; repository.persistOrClearActiveDraftsNow(buildActiveDraftsSnapshot()); postMessage(l("Saved mode '${mode.name}'", "Modus '${mode.name}' gespeichert")) } }
+  fun deleteCustomWorkoutMode(modeId: String) { val (nd, na) = WorkoutDraftBuilder.stripCustomModeDrafts(modeId, _draftsBySlot.value, _activeDraftKeys.value); _activeDraftKeys.value = na; _draftsBySlot.value = nd; if (_selectedCustomModeId.value == modeId) { _selectedCustomModeId.value = null; _selectedTimeMode.value = WorkoutTimeMode.FULL }; viewModelScope.launch { repository.deleteCustomWorkoutMode(modeId); repository.persistOrClearActiveDraftsNow(buildActiveDraftsSnapshot()) } }
 
   fun assignWorkoutToSelectedDate(targetSlotId: String) {
     val date = displayedDateFor()
@@ -241,20 +243,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
   fun currentSlotKey(): String = if (_isCustomMode.value) CUSTOM_SLOT_KEY else effectiveSlotIdFor()
 
-  fun currentDraftKey(): String =
-    if (_isCustomMode.value) CUSTOM_SLOT_KEY else "${displayedDateFor()}|${effectiveSlotIdFor()}|${_selectedTimeMode.value.name}"
+  private fun effectiveCustomMode(slotKey: String = currentSlotKey()): CustomWorkoutMode? =
+    WorkoutDraftBuilder.resolveEffectiveCustomMode(appState.value.templates[slotKey], appState.value.customWorkoutModes, _selectedCustomModeId.value)
 
-  fun previewDraftsForCurrentSlot(): List<DraftEntryInput> =
-    WorkoutDraftBuilder.resolveOrMigrateSlotDrafts(
-      currentDraftKey(), currentSlotKey(), _selectedTimeMode.value,
-      _draftsBySlot.value, _activeDraftKeys.value, appState.value, CUSTOM_SLOT_KEY
-    ).drafts
+  fun currentDraftKey(): String = if (_isCustomMode.value) CUSTOM_SLOT_KEY else {
+    val slot = effectiveSlotIdFor(); "${displayedDateFor()}|$slot|${WorkoutDraftBuilder.draftKeySuffix(_selectedTimeMode.value, effectiveCustomMode(slot))}"
+  }
+
+  fun previewDraftsForCurrentSlot(): List<DraftEntryInput> = WorkoutDraftBuilder.resolveOrMigrateSlotDrafts(
+    currentDraftKey(), currentSlotKey(), _selectedTimeMode.value, _draftsBySlot.value, _activeDraftKeys.value, appState.value, CUSTOM_SLOT_KEY, _selectedCustomModeId.value
+  ).drafts
 
   fun ensureDraftsForCurrentSlot(): List<DraftEntryInput> {
     val draftKey = currentDraftKey()
     val resolved = WorkoutDraftBuilder.resolveOrMigrateSlotDrafts(
-      draftKey, currentSlotKey(), _selectedTimeMode.value,
-      _draftsBySlot.value, _activeDraftKeys.value, appState.value, CUSTOM_SLOT_KEY
+      draftKey, currentSlotKey(), _selectedTimeMode.value, _draftsBySlot.value, _activeDraftKeys.value, appState.value, CUSTOM_SLOT_KEY, _selectedCustomModeId.value
     )
     if (resolved.migratedFromKey != null) {
       _activeDraftKeys.value = _activeDraftKeys.value - resolved.migratedFromKey + draftKey
@@ -459,9 +462,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     if (slotKey == CUSTOM_SLOT_KEY) {
       _isCustomMode.value = false
       _customWorkoutTitle.value = "Custom Session"
-    } else if (resetTimeMode) {
-      _selectedTimeMode.value = WorkoutTimeMode.FULL
-    }
+    } else if (resetTimeMode) { _selectedTimeMode.value = WorkoutTimeMode.FULL; _selectedCustomModeId.value = null }
   }
 
   fun saveCurrentSession(sessionRpe: Int? = null) {
@@ -475,11 +476,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val title = when (slotKey) {
       CUSTOM_SLOT_KEY -> _customWorkoutTitle.value.ifBlank { "Custom Session" }
       DayTemplate.REST_OPEN_SLOT_ID -> "Open Session"
-      else -> {
-        val template = appState.value.templates[slotKey]
-        val mode = if (_selectedTimeMode.value in WorkoutDraftBuilder.availableTimeModes(template)) _selectedTimeMode.value else WorkoutTimeMode.FULL
-        WorkoutDraftBuilder.buildSessionTitle(template?.title ?: slotKey, mode)
-      }
+      else -> { val tmpl = appState.value.templates[slotKey]; val mode = if (_selectedTimeMode.value in WorkoutDraftBuilder.availableTimeModes(tmpl)) _selectedTimeMode.value else WorkoutTimeMode.FULL; WorkoutDraftBuilder.buildSessionTitle(tmpl?.title ?: slotKey, mode, effectiveCustomMode(slotKey)) }
     }
     val sourceSlot = if (slotKey == CUSTOM_SLOT_KEY || slotKey == DayTemplate.REST_OPEN_SLOT_ID) null else slotKey
     val hrSummary = HeartRateMonitorCoordinator.snapshotSessionHr()
@@ -510,6 +507,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
       selectedWeek = _selectedWeek.value,
       selectedDayOfWeek = _selectedDayOfWeek.value,
       selectedTimeMode = _selectedTimeMode.value,
+      selectedCustomModeId = _selectedCustomModeId.value,
       savedAtEpochMs = System.currentTimeMillis()
     )
   }

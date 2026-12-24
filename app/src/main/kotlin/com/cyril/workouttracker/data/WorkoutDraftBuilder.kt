@@ -15,8 +15,36 @@ data class ResolvedSlotDrafts(
  */
 object WorkoutDraftBuilder {
 
+  const val CUSTOM_MODE_KEY_PREFIX = "CUSTOM_"
+
   fun sharedKbItemId(kbSwapName: String): String =
     "kb_${TemplateQuickImportParser.slugify(kbSwapName)}"
+
+  fun matchingItems(template: DayTemplate, customMode: CustomWorkoutMode): List<TemplateItem> =
+    template.items.filter { item ->
+      item.kind in customMode.kinds &&
+        (item.kind != BlockKind.STRENGTH || item.defaultSetMode in customMode.strengthSetModes)
+    }
+
+  fun availableCustomModes(
+    template: DayTemplate?,
+    modes: List<CustomWorkoutMode>
+  ): List<CustomWorkoutMode> {
+    if (template == null || template.items.isEmpty() || modes.isEmpty()) return emptyList()
+    return modes.filter { matchingItems(template, it).isNotEmpty() }
+  }
+
+  fun resolveEffectiveCustomMode(
+    template: DayTemplate?,
+    modes: List<CustomWorkoutMode>,
+    selectedCustomModeId: String?
+  ): CustomWorkoutMode? {
+    if (selectedCustomModeId.isNullOrBlank()) return null
+    return availableCustomModes(template, modes).firstOrNull { it.id == selectedCustomModeId }
+  }
+
+  fun draftKeySuffix(timeMode: WorkoutTimeMode, customMode: CustomWorkoutMode?): String =
+    if (customMode != null) "$CUSTOM_MODE_KEY_PREFIX${customMode.id}" else timeMode.name
 
   fun availableTimeModes(template: DayTemplate?): List<WorkoutTimeMode> {
     if (template == null || template.items.isEmpty()) return listOf(WorkoutTimeMode.FULL)
@@ -65,16 +93,7 @@ object WorkoutDraftBuilder {
         template.items.map { item ->
           val latest = latestFor(item)
           val full = buildFullDraftItem(item, latest, weightStepKg, repStep, defaultStrengthSignal)
-          if (item.kind == BlockKind.STRENGTH && full.setMode == SetMode.NORMAL) {
-            val baseSets = item.defaultSets
-              ?: latest?.setsCompleted
-              ?: full.setsText.toIntOrNull()
-              ?: 2
-            val halved = (baseSets / 2).coerceAtLeast(1)
-            full.copy(setsText = halved.toString())
-          } else {
-            full
-          }
+          halveNormalStrengthDraft(item, latest, full)
         }
       }
 
@@ -95,25 +114,60 @@ object WorkoutDraftBuilder {
     }
   }
 
-  fun buildSessionTitle(baseTitle: String, timeMode: WorkoutTimeMode): String {
+  private fun halveNormalStrengthDraft(
+    item: TemplateItem,
+    latest: LoggedEntry?,
+    full: DraftEntryInput
+  ): DraftEntryInput {
+    if (item.kind != BlockKind.STRENGTH || full.setMode != SetMode.NORMAL) return full
+    val baseSets = item.defaultSets ?: latest?.setsCompleted ?: full.setsText.toIntOrNull() ?: 2
+    return full.copy(setsText = (baseSets / 2).coerceAtLeast(1).toString())
+  }
+
+  fun buildCustomDrafts(
+    template: DayTemplate,
+    customMode: CustomWorkoutMode,
+    latestByItem: Map<String, LoggedEntry>,
+    weightStepKg: Double = 2.5,
+    repStep: Int = 1,
+    sessions: List<WorkoutSession> = emptyList(),
+    seedBaselines: Map<String, LoggedEntry> = emptyMap(),
+    defaultStrengthSignal: ProgressionSignal = ProgressionSignal.EQUAL
+  ): List<DraftEntryInput> = matchingItems(template, customMode).map { item ->
+    val latest = ExerciseCatalog.resolveLatestEntry(
+      itemId = item.id,
+      exerciseName = item.exerciseName,
+      kind = item.kind,
+      sessions = sessions,
+      seedBaselines = seedBaselines,
+      latestByItem = latestByItem
+    )
+    val full = buildFullDraftItem(item, latest, weightStepKg, repStep, defaultStrengthSignal)
+    if (customMode.halveNormalSets) halveNormalStrengthDraft(item, latest, full) else full
+  }
+
+  fun buildSessionTitle(
+    baseTitle: String,
+    timeMode: WorkoutTimeMode,
+    customMode: CustomWorkoutMode? = null
+  ): String {
     val clean = baseTitle.ifBlank { "Workout" }
-    return "$clean${timeMode.sessionSuffix()}"
+    return if (customMode != null) "$clean • ${customMode.name}" else "$clean${timeMode.sessionSuffix()}"
   }
 
   fun prescriptionForDraft(
     templateItem: TemplateItem?,
     draft: DraftEntryInput,
-    timeMode: WorkoutTimeMode
+    timeMode: WorkoutTimeMode,
+    customMode: CustomWorkoutMode? = null
   ): String {
-    if (timeMode == WorkoutTimeMode.QUICK_KB) {
+    if (customMode == null && timeMode == WorkoutTimeMode.QUICK_KB) {
       if (draft.setMode == SetMode.THREE_X_MAX) return "3×Max (to failure, 1:00 rest)"
       val overrideReps = templateItem?.quickOverrideReps.orEmpty()
       if (overrideReps.isNotBlank()) return "5D ×$overrideReps"
     }
-    if (timeMode == WorkoutTimeMode.HALF_SETS &&
-      draft.kind == BlockKind.STRENGTH &&
-      draft.setMode == SetMode.NORMAL
-    ) {
+    val isHalved = customMode?.halveNormalSets == true || (customMode == null && timeMode == WorkoutTimeMode.HALF_SETS)
+    if (isHalved && draft.kind == BlockKind.STRENGTH && draft.setMode == SetMode.NORMAL) {
       val reps = templateItem?.defaultReps.orEmpty()
       return if (reps.isNotBlank()) "${draft.setsText}×$reps" else draft.setsText
     }
@@ -292,7 +346,8 @@ object WorkoutDraftBuilder {
     draftsBySlot: Map<String, List<DraftEntryInput>>,
     activeDraftKeys: Set<String>,
     state: PersistedAppState,
-    customSlotKey: String
+    customSlotKey: String,
+    selectedCustomModeId: String? = null
   ): ResolvedSlotDrafts {
     draftsBySlot[draftKey]?.let { return ResolvedSlotDrafts(it, wasAlreadyCached = true) }
     if (slotKey == customSlotKey || slotKey == DayTemplate.REST_OPEN_SLOT_ID) {
@@ -300,25 +355,39 @@ object WorkoutDraftBuilder {
     }
     val template = state.templates[slotKey]
       ?: return ResolvedSlotDrafts(emptyList(), wasAlreadyCached = true)
+    val effectiveCustom = resolveEffectiveCustomMode(template, state.customWorkoutModes, selectedCustomModeId)
     val allowedModes = availableTimeModes(template)
     val effectiveMode = if (selectedTimeMode in allowedModes) selectedTimeMode else WorkoutTimeMode.FULL
 
-    val suffix = "|$slotKey|${effectiveMode.name}"
+    val suffix = "|$slotKey|${draftKeySuffix(effectiveMode, effectiveCustom)}"
     val migratedKey = activeDraftKeys.firstOrNull { it.endsWith(suffix) }
     val migrated = migratedKey?.let { draftsBySlot[it] }
     if (migrated != null) {
       return ResolvedSlotDrafts(migrated, migratedFromKey = migratedKey)
     }
-    val built = buildDrafts(
-      template = template,
-      timeMode = effectiveMode,
-      latestByItem = state.latestByItem,
-      weightStepKg = state.settings.weightStepKg,
-      repStep = state.settings.repStep,
-      sessions = state.sessions,
-      seedBaselines = state.seedBaselines,
-      defaultStrengthSignal = state.settings.defaultStrengthProgressionSignal
-    )
+    val built = if (effectiveCustom != null) {
+      buildCustomDrafts(
+        template = template,
+        customMode = effectiveCustom,
+        latestByItem = state.latestByItem,
+        weightStepKg = state.settings.weightStepKg,
+        repStep = state.settings.repStep,
+        sessions = state.sessions,
+        seedBaselines = state.seedBaselines,
+        defaultStrengthSignal = state.settings.defaultStrengthProgressionSignal
+      )
+    } else {
+      buildDrafts(
+        template = template,
+        timeMode = effectiveMode,
+        latestByItem = state.latestByItem,
+        weightStepKg = state.settings.weightStepKg,
+        repStep = state.settings.repStep,
+        sessions = state.sessions,
+        seedBaselines = state.seedBaselines,
+        defaultStrengthSignal = state.settings.defaultStrengthProgressionSignal
+      )
+    }
     return ResolvedSlotDrafts(built)
   }
 
@@ -396,18 +465,35 @@ object WorkoutDraftBuilder {
     activeDraftKeys.filter { it.contains(slotMarker) }.forEach { key ->
       val existing = draftsBySlot[key].orEmpty()
       val existingById = existing.associateBy { it.itemId }
-      val mode = WorkoutTimeMode.entries.firstOrNull { it.name == key.substringAfterLast('|') } ?: WorkoutTimeMode.FULL
-      val effectiveMode = if (mode in allowedModes) mode else WorkoutTimeMode.FULL
-      val fresh = buildDrafts(
-        template = updatedTemplate,
-        timeMode = effectiveMode,
-        latestByItem = state.latestByItem,
-        weightStepKg = state.settings.weightStepKg,
-        repStep = state.settings.repStep,
-        sessions = state.sessions,
-        seedBaselines = state.seedBaselines,
-        defaultStrengthSignal = state.settings.defaultStrengthProgressionSignal
-      )
+      val keySuffix = key.substringAfterLast('|')
+      val customMode = if (keySuffix.startsWith(CUSTOM_MODE_KEY_PREFIX)) {
+        resolveEffectiveCustomMode(updatedTemplate, state.customWorkoutModes, keySuffix.removePrefix(CUSTOM_MODE_KEY_PREFIX))
+      } else null
+      val fresh = if (customMode != null) {
+        buildCustomDrafts(
+          template = updatedTemplate,
+          customMode = customMode,
+          latestByItem = state.latestByItem,
+          weightStepKg = state.settings.weightStepKg,
+          repStep = state.settings.repStep,
+          sessions = state.sessions,
+          seedBaselines = state.seedBaselines,
+          defaultStrengthSignal = state.settings.defaultStrengthProgressionSignal
+        )
+      } else {
+        val mode = WorkoutTimeMode.entries.firstOrNull { it.name == keySuffix } ?: WorkoutTimeMode.FULL
+        val effectiveMode = if (mode in allowedModes) mode else WorkoutTimeMode.FULL
+        buildDrafts(
+          template = updatedTemplate,
+          timeMode = effectiveMode,
+          latestByItem = state.latestByItem,
+          weightStepKg = state.settings.weightStepKg,
+          repStep = state.settings.repStep,
+          sessions = state.sessions,
+          seedBaselines = state.seedBaselines,
+          defaultStrengthSignal = state.settings.defaultStrengthProgressionSignal
+        )
+      }
       val reconciled = fresh.map { existingById[it.itemId] ?: it } + existing.filter { it.itemId.startsWith("adhoc_") }
       if (reconciled.isNotEmpty()) {
         nextDrafts[key] = reconciled
@@ -415,5 +501,45 @@ object WorkoutDraftBuilder {
       }
     }
     return nextDrafts to nextActive
+  }
+
+  fun reconcileDraftsOnCustomModeSave(
+    mode: CustomWorkoutMode,
+    state: PersistedAppState,
+    draftsBySlot: Map<String, List<DraftEntryInput>>,
+    activeDraftKeys: Set<String>
+  ): Pair<Map<String, List<DraftEntryInput>>, Set<String>> {
+    val suffix = "|$CUSTOM_MODE_KEY_PREFIX${mode.id}"
+    val nextDrafts = LinkedHashMap<String, List<DraftEntryInput>>()
+    val nextActive = LinkedHashSet<String>()
+    draftsBySlot.forEach { (key, list) ->
+      if (!key.endsWith(suffix)) {
+        nextDrafts[key] = list
+        if (key in activeDraftKeys) nextActive += key
+      }
+    }
+    activeDraftKeys.filterNot { it.endsWith(suffix) }.forEach { nextActive += it }
+    activeDraftKeys.filter { it.endsWith(suffix) }.forEach { key ->
+      val template = key.split('|').getOrNull(1)?.let { state.templates[it] } ?: return@forEach
+      if (matchingItems(template, mode).isEmpty()) return@forEach
+      val existing = draftsBySlot[key].orEmpty()
+      val existingById = existing.associateBy { it.itemId }
+      val fresh = buildCustomDrafts(
+        template, mode, state.latestByItem, state.settings.weightStepKg, state.settings.repStep,
+        state.sessions, state.seedBaselines, state.settings.defaultStrengthProgressionSignal
+      )
+      val reconciled = fresh.map { existingById[it.itemId] ?: it } + existing.filter { it.itemId.startsWith("adhoc_") }
+      if (reconciled.isNotEmpty()) { nextDrafts[key] = reconciled; nextActive += key }
+    }
+    return nextDrafts to nextActive
+  }
+
+  fun stripCustomModeDrafts(
+    modeId: String,
+    draftsBySlot: Map<String, List<DraftEntryInput>>,
+    activeDraftKeys: Set<String>
+  ): Pair<Map<String, List<DraftEntryInput>>, Set<String>> {
+    val suffix = "|$CUSTOM_MODE_KEY_PREFIX$modeId"
+    return draftsBySlot.filterNot { it.key.endsWith(suffix) } to activeDraftKeys.filterNot { it.endsWith(suffix) }.toSet()
   }
 }

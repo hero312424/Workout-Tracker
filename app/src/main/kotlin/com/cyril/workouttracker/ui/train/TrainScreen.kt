@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.cyril.workouttracker.AppViewModel
 import com.cyril.workouttracker.data.BlockKind
 import com.cyril.workouttracker.data.CatalogExercise
+import com.cyril.workouttracker.data.CustomWorkoutMode
 import com.cyril.workouttracker.data.DayTemplate
 import com.cyril.workouttracker.data.ExerciseCatalog
 import com.cyril.workouttracker.data.WeekParity
@@ -68,6 +69,7 @@ fun TrainScreen(viewModel: AppViewModel) {
   val selectedWeek by viewModel.selectedWeek.collectAsState()
   val selectedDay by viewModel.selectedDayOfWeek.collectAsState()
   val selectedTimeMode by viewModel.selectedTimeMode.collectAsState()
+  val selectedCustomModeId by viewModel.selectedCustomModeId.collectAsState()
   val isCustom by viewModel.isCustomMode.collectAsState()
   val customTitle by viewModel.customWorkoutTitle.collectAsState()
   val expandedItemId by viewModel.expandedItemId.collectAsState()
@@ -81,15 +83,17 @@ fun TrainScreen(viewModel: AppViewModel) {
   val fallbackDaySlot = DayTemplate.slotIdFor(selectedWeek, selectedDay)
   val editableTemplate = activeTemplate ?: state.templates[fallbackDaySlot]
   val availableTimeModes = remember(activeTemplate) { WorkoutDraftBuilder.availableTimeModes(activeTemplate) }
-  val effectiveTimeMode = if (selectedTimeMode in availableTimeModes) selectedTimeMode else WorkoutTimeMode.FULL
+  val availableCustomModes = remember(activeTemplate, state.customWorkoutModes) {
+    WorkoutDraftBuilder.availableCustomModes(activeTemplate, state.customWorkoutModes)
+  }
+  val effectiveCustomMode = remember(availableCustomModes, selectedCustomModeId) {
+    availableCustomModes.firstOrNull { it.id == selectedCustomModeId }
+  }
+  val effectiveTimeMode = if (effectiveCustomMode == null && selectedTimeMode in availableTimeModes) selectedTimeMode else WorkoutTimeMode.FULL
   val drafts = draftsMap[draftKey] ?: viewModel.previewDraftsForCurrentSlot()
-  val draftCatalogSignature = remember(drafts) {
-    drafts.map { d -> Triple(d.exerciseName, d.kind to d.setMode, d.wodConfig?.movements?.map { it.exerciseName }) }
-  }
-  val catalog = remember(state.sessions, state.templates, state.seedBaselines, draftCatalogSignature) {
-    ExerciseCatalog.buildCatalog(state, drafts)
-  }
-  LaunchedEffect(draftKey, state.templates, state.latestByItem, state.settings) { viewModel.ensureDraftsForCurrentSlot() }
+  val draftCatalogSignature = remember(drafts) { drafts.map { Triple(it.exerciseName, it.kind to it.setMode, it.wodConfig?.movements?.map { m -> m.exerciseName }) } }
+  val catalog = remember(state.sessions, state.templates, state.seedBaselines, draftCatalogSignature) { ExerciseCatalog.buildCatalog(state, drafts) }
+  LaunchedEffect(draftKey, state.templates, state.latestByItem, state.settings, state.customWorkoutModes) { viewModel.ensureDraftsForCurrentSlot() }
   val scheduledParity = viewModel.scheduledParityForToday()
   val displayedDate = remember(state.settings.anchorMondayIso, selectedWeek, selectedDay) { viewModel.displayedDateFor(selectedWeek, selectedDay) }
   val isDateOverridden = remember(state.dateSlotOverrides, state.settings.anchorMondayIso, selectedWeek, selectedDay) { viewModel.hasOverrideFor(selectedWeek, selectedDay) }
@@ -101,12 +105,14 @@ fun TrainScreen(viewModel: AppViewModel) {
   var showEditTemplateSheet by remember { mutableStateOf(false) }
   var showWorkoutPickerSheet by remember { mutableStateOf(false) }
   var showRpeDialog by remember { mutableStateOf(false) }
+  var showCustomModeDialog by remember { mutableStateOf(false) }
+  var editingCustomMode by remember { mutableStateOf<CustomWorkoutMode?>(null) }
   var inspectingProgressionTarget by remember { mutableStateOf<Triple<String, String, BlockKind>?>(null) }
 
   val completedCount = drafts.count { it.isCompleted && it.exerciseName.isNotBlank() }
-  val rawDayTitle = activeTemplate?.title ?: "Rest / Open"
-  val displayDayTitle = localizeTemplateDisplayTitle(rawDayTitle, lang)
+  val displayDayTitle = localizeTemplateDisplayTitle(activeTemplate?.title ?: "Rest / Open", lang)
   val headerTitle = if (isCustom) localizeTemplateDisplayTitle(customTitle.ifBlank { "Custom Session" }, lang)
+  else if (effectiveCustomMode != null) "$displayDayTitle • ${effectiveCustomMode.name}"
   else "$displayDayTitle${effectiveTimeMode.sessionSuffix(lang)}"
 
   Column(modifier = Modifier.fillMaxSize()) {
@@ -114,66 +120,96 @@ fun TrainScreen(viewModel: AppViewModel) {
     TrainHeaderCard(
       viewModel, state.templates, headerTitle, selectedWeek, selectedDay, scheduledParity, isCustom, customTitle,
       isDateOverridden, displayDayTitle, !isCustom && editableTemplate != null,
-      completedCount == 0 && (isCustom || draftKey in activeDraftKeys), completedCount, drafts.size,
-      isChoosingWorkout,
+      completedCount == 0 && (isCustom || draftKey in activeDraftKeys), completedCount, drafts.size, isChoosingWorkout,
       { isChoosingWorkout = !isChoosingWorkout }, { isChoosingWorkout = false },
       { isChoosingWorkout = false; showEditTemplateSheet = true }, { showWorkoutPickerSheet = true }
     )
     TrainExerciseList(
       viewModel, state, catalog, listState, activeTemplate, draftKey, drafts, expandedItemId, isCustom, availableTimeModes,
-      effectiveTimeMode, { isChoosingWorkout = false }, { showAddExerciseDialog = true },
-      { showEditTemplateSheet = true }, { id, name, kind -> inspectingProgressionTarget = Triple(id, name, kind) },
-      Modifier.weight(1f).fillMaxWidth()
+      effectiveTimeMode, availableCustomModes, effectiveCustomMode,
+      { isChoosingWorkout = false }, { showAddExerciseDialog = true }, { showEditTemplateSheet = true },
+      { editingCustomMode = null; showCustomModeDialog = true }, { mode -> editingCustomMode = mode; showCustomModeDialog = true },
+      { id, name, kind -> inspectingProgressionTarget = Triple(id, name, kind) }, Modifier.weight(1f).fillMaxWidth()
     )
     TrainBottomLogBar(completedCount, { viewModel.resetCurrentDraft() }, { if (completedCount > 0) showRpeDialog = true else viewModel.saveCurrentSession() })
   }
-  if (showRpeDialog) SaveSessionRpeDialog(onDismiss = { showRpeDialog = false }, onConfirm = { rpe -> showRpeDialog = false; viewModel.saveCurrentSession(rpe) })
-  TrainOverlayDialogs(
+  TrainScreenDialogsHost(
     viewModel, state, catalog, slotKey, fallbackDaySlot, editableTemplate, selectedDay, displayedDate, isDateOverridden,
-    showAddExerciseDialog, showEditTemplateSheet, showWorkoutPickerSheet, inspectingProgressionTarget,
+    showRpeDialog, showCustomModeDialog, editingCustomMode, showAddExerciseDialog, showEditTemplateSheet, showWorkoutPickerSheet, inspectingProgressionTarget,
+    { showRpeDialog = false }, { showCustomModeDialog = false; editingCustomMode = null },
     { showAddExerciseDialog = false }, { showEditTemplateSheet = false }, { showWorkoutPickerSheet = false },
     { isChoosingWorkout = false }, { inspectingProgressionTarget = null }
   )
 }
 
 @Composable
-private fun TrainExerciseList(
+private fun TrainScreenDialogsHost(
   viewModel: AppViewModel,
   state: com.cyril.workouttracker.data.PersistedAppState,
   catalog: List<CatalogExercise>,
-  listState: androidx.compose.foundation.lazy.LazyListState,
-  activeTemplate: DayTemplate?,
-  draftKey: String,
-  drafts: List<com.cyril.workouttracker.data.DraftEntryInput>,
-  expandedItemId: String?,
-  isCustom: Boolean,
-  availableTimeModes: List<WorkoutTimeMode>,
-  effectiveTimeMode: WorkoutTimeMode,
+  slotKey: String,
+  fallbackDaySlot: String,
+  editableTemplate: DayTemplate?,
+  selectedDay: Int,
+  displayedDate: java.time.LocalDate,
+  isDateOverridden: Boolean,
+  showRpeDialog: Boolean,
+  showCustomModeDialog: Boolean,
+  editingCustomMode: CustomWorkoutMode?,
+  showAddExerciseDialog: Boolean,
+  showEditTemplateSheet: Boolean,
+  showWorkoutPickerSheet: Boolean,
+  inspectingProgressionTarget: Triple<String, String, BlockKind>?,
+  onDismissRpe: () -> Unit,
+  onDismissCustomMode: () -> Unit,
+  onDismissAddExercise: () -> Unit,
+  onDismissEditTemplate: () -> Unit,
+  onDismissWorkoutPicker: () -> Unit,
   onCloseChooser: () -> Unit,
-  onShowAddExercise: () -> Unit,
-  onShowEditTemplate: () -> Unit,
-  onOpenHistory: (String, String, BlockKind) -> Unit,
-  modifier: Modifier = Modifier
+  onDismissProgression: () -> Unit
+) {
+  if (showRpeDialog) SaveSessionRpeDialog(onDismiss = onDismissRpe, onConfirm = { rpe -> onDismissRpe(); viewModel.saveCurrentSession(rpe) })
+  if (showCustomModeDialog) {
+    CustomWorkoutModeDialog(
+      existingMode = editingCustomMode,
+      onDismiss = onDismissCustomMode,
+      onSave = { mode -> viewModel.saveCustomWorkoutMode(mode); onDismissCustomMode() },
+      onDelete = { id -> viewModel.deleteCustomWorkoutMode(id); onDismissCustomMode() }
+    )
+  }
+  TrainOverlayDialogs(
+    viewModel, state, catalog, slotKey, fallbackDaySlot, editableTemplate, selectedDay, displayedDate, isDateOverridden,
+    showAddExerciseDialog, showEditTemplateSheet, showWorkoutPickerSheet, inspectingProgressionTarget,
+    onDismissAddExercise, onDismissEditTemplate, onDismissWorkoutPicker, onCloseChooser, onDismissProgression
+  )
+}
+
+@Composable
+private fun TrainExerciseList(
+  viewModel: AppViewModel, state: com.cyril.workouttracker.data.PersistedAppState, catalog: List<CatalogExercise>,
+  listState: androidx.compose.foundation.lazy.LazyListState, activeTemplate: DayTemplate?, draftKey: String,
+  drafts: List<com.cyril.workouttracker.data.DraftEntryInput>, expandedItemId: String?, isCustom: Boolean,
+  availableTimeModes: List<WorkoutTimeMode>, effectiveTimeMode: WorkoutTimeMode,
+  availableCustomModes: List<CustomWorkoutMode>, effectiveCustomMode: CustomWorkoutMode?,
+  onCloseChooser: () -> Unit, onShowAddExercise: () -> Unit, onShowEditTemplate: () -> Unit,
+  onAddCustomMode: () -> Unit, onManageCustomMode: (CustomWorkoutMode) -> Unit,
+  onOpenHistory: (String, String, BlockKind) -> Unit, modifier: Modifier = Modifier
 ) {
   var isReordering by remember(draftKey) { mutableStateOf(false) }
   LaunchedEffect(drafts.size) { if (drafts.size <= 1 && isReordering) isReordering = false }
-
+  val canAddCustomMode = !isCustom && activeTemplate != null && activeTemplate.items.isNotEmpty()
+  val showModeTrack = !isCustom && (availableTimeModes.size > 1 || availableCustomModes.isNotEmpty())
   LazyColumn(
-    state = listState,
-    modifier = modifier,
+    state = listState, modifier = modifier,
     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     verticalArrangement = Arrangement.spacedBy(6.dp)
   ) {
-    if ((!isCustom && availableTimeModes.size > 1) || drafts.size > 1) {
+    if (showModeTrack || canAddCustomMode || drafts.size > 1) {
       item {
         TrainListControlsRow(
-          showTimeModes = !isCustom && availableTimeModes.size > 1,
-          availableTimeModes = availableTimeModes,
-          effectiveTimeMode = effectiveTimeMode,
-          showReorderToggle = drafts.size > 1,
-          isReordering = isReordering,
-          onSelectTimeMode = viewModel::selectTimeMode,
-          onToggleReorder = { isReordering = !isReordering }
+          showModeTrack, availableTimeModes, effectiveTimeMode, availableCustomModes, effectiveCustomMode,
+          canAddCustomMode, drafts.size > 1, isReordering, viewModel::selectTimeMode,
+          { viewModel.selectCustomMode(it.id) }, onAddCustomMode, onManageCustomMode, { isReordering = !isReordering }
         )
       }
     }
@@ -181,27 +217,13 @@ private fun TrainExerciseList(
       item { EmptyDayTonalCard(isCustom = isCustom, onAddExercise = onShowAddExercise, onEditTemplate = onShowEditTemplate) }
     } else if (isReordering) {
       itemsIndexed(drafts, key = { _, d -> d.itemId }) { index, draft ->
-        TrainReorderDraftRow(
-          draft = draft,
-          index = index,
-          totalCount = drafts.size,
-          onMove = { from, to -> viewModel.reorderDraftItems(draftKey, from, to) }
-        )
+        TrainReorderDraftRow(draft, index, drafts.size) { from, to -> viewModel.reorderDraftItems(draftKey, from, to) }
       }
     } else {
       items(drafts, key = { it.itemId }) { draft ->
         TrainDraftExerciseItem(
-          viewModel = viewModel,
-          state = state,
-          catalog = catalog,
-          activeTemplate = activeTemplate,
-          draftKey = draftKey,
-          draft = draft,
-          effectiveTimeMode = effectiveTimeMode,
-          isCustom = isCustom,
-          isExpanded = expandedItemId == draft.itemId,
-          onCloseChooser = onCloseChooser,
-          onOpenHistory = onOpenHistory
+          viewModel, state, catalog, activeTemplate, draftKey, draft, effectiveTimeMode, effectiveCustomMode,
+          isCustom, expandedItemId == draft.itemId, onCloseChooser, onOpenHistory
         )
       }
     }
@@ -211,48 +233,6 @@ private fun TrainExerciseList(
         Text(tr("+ Add Movement / WOD", "+ Übung / WOD hinzufügen"))
       }
       Spacer(modifier = Modifier.height(12.dp))
-    }
-  }
-}
-
-@Composable
-private fun TrainListControlsRow(
-  showTimeModes: Boolean,
-  availableTimeModes: List<WorkoutTimeMode>,
-  effectiveTimeMode: WorkoutTimeMode,
-  showReorderToggle: Boolean,
-  isReordering: Boolean,
-  onSelectTimeMode: (WorkoutTimeMode) -> Unit,
-  onToggleReorder: () -> Unit
-) {
-  val lang = LocalAppLanguage.current
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween
-  ) {
-    Row(
-      modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-      if (showTimeModes) {
-        availableTimeModes.forEach { mode ->
-          FilterChip(
-            selected = effectiveTimeMode == mode,
-            onClick = { onSelectTimeMode(mode) },
-            label = { Text(mode.chipLabel(lang), fontSize = 12.sp) },
-            shape = CircleShape
-          )
-        }
-      }
-    }
-    if (showReorderToggle) {
-      FilterChip(
-        selected = isReordering,
-        onClick = onToggleReorder,
-        label = { Text(if (isReordering) tr("Done", "Fertig") else tr("Reorder", "Sortieren"), fontSize = 12.sp) },
-        shape = CircleShape
-      )
     }
   }
 }
