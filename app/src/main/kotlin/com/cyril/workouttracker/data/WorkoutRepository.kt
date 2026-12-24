@@ -570,4 +570,9 @@ class WorkoutRepository(private val appContext: Context) {
   suspend fun updateLanguage(language: AppLanguage) {
     persistSettingsUpdate { it.copy(languageCode = language.code) }
   }
+
+  suspend fun updateDefaultStrengthProgressionSignal(signal: ProgressionSignal) {
+    val safeSignal = AppSettings.clampDefaultStrengthProgressionSignal(signal)
+    persistSettingsUpdate { it.copy(defaultStrengthProgressionSignal = safeSignal) }
+  }
 }

@@ -343,7 +343,8 @@ data class AppSettings(
   val normalRestSec: Int = DEFAULT_NORMAL_REST_SEC,
   val updatedAtEpochMs: Long = 0L,
   val maxHrBpm: Int = DEFAULT_MAX_HR_BPM,
-  val languageCode: String = AppLanguage.EN.code
+  val languageCode: String = AppLanguage.EN.code,
+  val defaultStrengthProgressionSignal: ProgressionSignal = ProgressionSignal.EQUAL
 ) {
   val appLanguage: AppLanguage get() = AppLanguage.fromCode(languageCode)
 
@@ -352,7 +353,8 @@ data class AppSettings(
     repStep = clampRepStep(repStep),
     normalRestSec = clampNormalRestSec(normalRestSec),
     maxHrBpm = clampMaxHrBpm(maxHrBpm),
-    languageCode = AppLanguage.fromCode(languageCode).code
+    languageCode = AppLanguage.fromCode(languageCode).code,
+    defaultStrengthProgressionSignal = clampDefaultStrengthProgressionSignal(defaultStrengthProgressionSignal)
   )
 
   companion object {
@@ -379,6 +381,9 @@ data class AppSettings(
       seconds.coerceIn(MIN_NORMAL_REST_SEC, MAX_NORMAL_REST_SEC)
 
     fun clampMaxHrBpm(bpm: Int): Int = bpm.coerceIn(MIN_MAX_HR_BPM, MAX_MAX_HR_BPM)
+
+    fun clampDefaultStrengthProgressionSignal(signal: ProgressionSignal): ProgressionSignal =
+      if (signal == ProgressionSignal.PLUS) ProgressionSignal.PLUS else ProgressionSignal.EQUAL
   }
 }
 

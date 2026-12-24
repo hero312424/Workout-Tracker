@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cyril.workouttracker.AppViewModel
 import com.cyril.workouttracker.data.AppSettings
+import com.cyril.workouttracker.data.ProgressionSignal
 import com.cyril.workouttracker.data.SetLogHelper
 import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.i18n.AppLanguage
@@ -190,7 +191,14 @@ fun SettingsScreen(viewModel: AppViewModel, onInstallApkUpdate: () -> Unit = {})
   ) {
     item { Text(tr("Settings", "Einstellungen"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp)) }
     item { LanguageSettingsCard(appState.settings.appLanguage, viewModel::updateLanguage) }
-    item { AutoProgressionSettingsCard(appState.settings, viewModel::updateProgressionSteps, viewModel::updateNormalRestSec) }
+    item {
+      AutoProgressionSettingsCard(
+        settings = appState.settings,
+        onUpdateProgressionSteps = viewModel::updateProgressionSteps,
+        onUpdateNormalRestSec = viewModel::updateNormalRestSec,
+        onUpdateDefaultStrengthSignal = viewModel::updateDefaultStrengthProgressionSignal
+      )
+    }
     item { HeartRateSettingsCard(appState.settings.maxHrBpm, viewModel::updateMaxHrBpm) }
     item { DriveVaultSyncCard(syncController = syncController, documentActions = actions) }
     item {
@@ -246,7 +254,8 @@ private fun LanguageSettingsCard(
 private fun AutoProgressionSettingsCard(
   settings: AppSettings,
   onUpdateProgressionSteps: (Double, Int) -> Unit,
-  onUpdateNormalRestSec: (Int) -> Unit
+  onUpdateNormalRestSec: (Int) -> Unit,
+  onUpdateDefaultStrengthSignal: (ProgressionSignal) -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
   var weightStepUi by remember { mutableFloatStateOf(settings.weightStepKg.toFloat().coerceIn(0.5f, 10.0f)) }
@@ -313,6 +322,33 @@ private fun AutoProgressionSettingsCard(
           normalRestSecUi = snapped.toFloat()
           onUpdateNormalRestSec(snapped)
         }
+      )
+      HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+      DefaultStrengthSignalSection(settings.defaultStrengthProgressionSignal, onUpdateDefaultStrengthSignal)
+    }
+  }
+}
+
+@Composable
+private fun DefaultStrengthSignalSection(
+  selected: ProgressionSignal,
+  onSelect: (ProgressionSignal) -> Unit
+) {
+  Text(
+    text = tr("Default Next Session (Strength)", "Standard nächste Einheit (Kraft)"),
+    style = MaterialTheme.typography.labelLarge
+  )
+  val currentDefault = AppSettings.clampDefaultStrengthProgressionSignal(selected)
+  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    listOf(
+      ProgressionSignal.EQUAL to tr("= Same", "= Gleich"),
+      ProgressionSignal.PLUS to tr("+ More", "+ Mehr")
+    ).forEach { (signal, label) ->
+      FilterChip(
+        selected = currentDefault == signal,
+        onClick = { onSelect(signal) },
+        label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+        shape = CircleShape
       )
     }
   }

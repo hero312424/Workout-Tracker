@@ -44,7 +44,8 @@ object WorkoutDraftBuilder {
     weightStepKg: Double = 2.5,
     repStep: Int = 1,
     sessions: List<WorkoutSession> = emptyList(),
-    seedBaselines: Map<String, LoggedEntry> = emptyMap()
+    seedBaselines: Map<String, LoggedEntry> = emptyMap(),
+    defaultStrengthSignal: ProgressionSignal = ProgressionSignal.EQUAL
   ): List<DraftEntryInput> {
     fun latestFor(item: TemplateItem): LoggedEntry? = ExerciseCatalog.resolveLatestEntry(
       itemId = item.id,
@@ -57,13 +58,13 @@ object WorkoutDraftBuilder {
 
     return when (timeMode) {
       WorkoutTimeMode.FULL -> {
-        template.items.map { item -> buildFullDraftItem(item, latestFor(item), weightStepKg, repStep) }
+        template.items.map { item -> buildFullDraftItem(item, latestFor(item), weightStepKg, repStep, defaultStrengthSignal) }
       }
 
       WorkoutTimeMode.HALF_SETS -> {
         template.items.map { item ->
           val latest = latestFor(item)
-          val full = buildFullDraftItem(item, latest, weightStepKg, repStep)
+          val full = buildFullDraftItem(item, latest, weightStepKg, repStep, defaultStrengthSignal)
           if (item.kind == BlockKind.STRENGTH && full.setMode == SetMode.NORMAL) {
             val baseSets = item.defaultSets
               ?: latest?.setsCompleted
@@ -83,13 +84,13 @@ object WorkoutDraftBuilder {
             item.kind == BlockKind.PLYO ||
               (item.kind == BlockKind.STRENGTH && item.defaultSetMode == SetMode.DENSE)
           }
-          .map { item -> buildFullDraftItem(item, latestFor(item), weightStepKg, repStep) }
+          .map { item -> buildFullDraftItem(item, latestFor(item), weightStepKg, repStep, defaultStrengthSignal) }
       }
 
       WorkoutTimeMode.QUICK_KB -> {
         template.items
           .filter { item -> item.kind == BlockKind.STRENGTH && item.defaultSetMode == SetMode.DENSE }
-          .map { item -> buildQuickKbDraftItem(item, latestByItem, sessions, seedBaselines, weightStepKg, repStep) }
+          .map { item -> buildQuickKbDraftItem(item, latestByItem, sessions, seedBaselines, weightStepKg, repStep, defaultStrengthSignal) }
       }
     }
   }
@@ -127,7 +128,8 @@ object WorkoutDraftBuilder {
     item: TemplateItem,
     latest: LoggedEntry?,
     weightStepKg: Double = 2.5,
-    repStep: Int = 1
+    repStep: Int = 1,
+    defaultStrengthSignal: ProgressionSignal = ProgressionSignal.EQUAL
   ): DraftEntryInput {
     if (item.kind == BlockKind.WOD) {
       val hydratedWod = hydrateWodConfig(item.wodConfig, latest?.wodConfig)
@@ -186,7 +188,7 @@ object WorkoutDraftBuilder {
       },
       avgPowerText = latest?.avgPowerWatts?.toString().orEmpty(),
       difficultyNote = "",
-      progressionSignal = ProgressionSignal.EQUAL
+      progressionSignal = if (isStrength) AppSettings.clampDefaultStrengthProgressionSignal(defaultStrengthSignal) else ProgressionSignal.EQUAL
     )
   }
 
@@ -209,9 +211,11 @@ object WorkoutDraftBuilder {
     sessions: List<WorkoutSession> = emptyList(),
     seedBaselines: Map<String, LoggedEntry> = emptyMap(),
     weightStepKg: Double = 2.5,
-    repStep: Int = 1
+    repStep: Int = 1,
+    defaultStrengthSignal: ProgressionSignal = ProgressionSignal.EQUAL
   ): DraftEntryInput {
     val kbSwap = item.kbSwapName.trim()
+    val clampedStrengthSignal = AppSettings.clampDefaultStrengthProgressionSignal(defaultStrengthSignal)
     if (kbSwap.isNotEmpty()) {
       val kbId = sharedKbItemId(kbSwap)
       val latestKb = latestByItem[kbId]
@@ -237,7 +241,7 @@ object WorkoutDraftBuilder {
         weightText = progWeight,
         restSecText = (item.defaultRestSec ?: 60).toString(),
         difficultyNote = "",
-        progressionSignal = ProgressionSignal.EQUAL
+        progressionSignal = clampedStrengthSignal
       )
     }
 
@@ -266,7 +270,7 @@ object WorkoutDraftBuilder {
         weightText = progWeight,
         workSecText = (item.defaultWorkSec ?: 60).toString(),
         difficultyNote = "",
-        progressionSignal = ProgressionSignal.EQUAL
+        progressionSignal = clampedStrengthSignal
       )
     }
 
@@ -278,7 +282,7 @@ object WorkoutDraftBuilder {
       seedBaselines = seedBaselines,
       latestByItem = latestByItem
     )
-    return buildFullDraftItem(item, latest, weightStepKg, repStep)
+    return buildFullDraftItem(item, latest, weightStepKg, repStep, defaultStrengthSignal)
   }
 
   fun resolveOrMigrateSlotDrafts(
@@ -312,7 +316,8 @@ object WorkoutDraftBuilder {
       weightStepKg = state.settings.weightStepKg,
       repStep = state.settings.repStep,
       sessions = state.sessions,
-      seedBaselines = state.seedBaselines
+      seedBaselines = state.seedBaselines,
+      defaultStrengthSignal = state.settings.defaultStrengthProgressionSignal
     )
     return ResolvedSlotDrafts(built)
   }
@@ -347,7 +352,8 @@ object WorkoutDraftBuilder {
     val latest = state?.let { ExerciseCatalog.resolveLatestEntry(newId, name, kind, it) }
     val weightStep = state?.settings?.weightStepKg ?: 2.5
     val repStep = state?.settings?.repStep ?: 1
-    return buildFullDraftItem(templateItem, latest, weightStep, repStep).copy(isCompleted = true)
+    val defaultStrengthSignal = state?.settings?.defaultStrengthProgressionSignal ?: ProgressionSignal.EQUAL
+    return buildFullDraftItem(templateItem, latest, weightStep, repStep, defaultStrengthSignal).copy(isCompleted = true)
   }
 
   fun clearCompletedOrResetSlotDrafts(
@@ -399,7 +405,8 @@ object WorkoutDraftBuilder {
         weightStepKg = state.settings.weightStepKg,
         repStep = state.settings.repStep,
         sessions = state.sessions,
-        seedBaselines = state.seedBaselines
+        seedBaselines = state.seedBaselines,
+        defaultStrengthSignal = state.settings.defaultStrengthProgressionSignal
       )
       val reconciled = fresh.map { existingById[it.itemId] ?: it } + existing.filter { it.itemId.startsWith("adhoc_") }
       if (reconciled.isNotEmpty()) {

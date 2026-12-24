@@ -212,7 +212,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         isCompleted = true,
         setMode = SetMode.NORMAL,
         setsText = "2",
-        progressionSignal = ProgressionSignal.EQUAL
+        progressionSignal = AppSettings.clampDefaultStrengthProgressionSignal(appState.value.settings.defaultStrengthProgressionSignal)
       )
       _draftsBySlot.value = _draftsBySlot.value + (key to listOf(starter))
       _expandedItemId.value = starterId
@@ -401,6 +401,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun updateProgressionSteps(weightStepKg: Double, repStep: Int) { viewModelScope.launch { repository.updateProgressionSteps(weightStepKg, repStep); evictCleanDraftPreviews() } }
+  fun updateDefaultStrengthProgressionSignal(signal: ProgressionSignal) { viewModelScope.launch { repository.updateDefaultStrengthProgressionSignal(signal); evictCleanDraftPreviews() } }
   fun updateNormalRestSec(seconds: Int) { viewModelScope.launch { repository.updateNormalRestSec(seconds) } }
   fun updateMaxHrBpm(maxHrBpm: Int) { viewModelScope.launch { repository.updateMaxHrBpm(maxHrBpm) } }
   fun updateLanguage(language: AppLanguage) { viewModelScope.launch { repository.updateLanguage(language) } }

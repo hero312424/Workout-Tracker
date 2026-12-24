@@ -288,7 +288,6 @@ private fun AccordionExpandedBody(
     }
     val contextLines = buildList {
       if (prescription.isNotBlank()) add("${tr("Target", "Ziel")}: $prescription")
-      if (latest != null && latest.difficultyNote.isNotBlank()) add("${tr("Last note", "Letzte Notiz")}: \"${latest.difficultyNote}\"")
     }
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -326,7 +325,8 @@ private fun AccordionExpandedBody(
       markCompletedOnEdit = true,
       showDurationField = false,
       catalog = catalog,
-      globalNormalRestSec = globalNormalRestSec
+      globalNormalRestSec = globalNormalRestSec,
+      previousNote = latest?.difficultyNote.orEmpty()
     )
   }
 }
@@ -351,7 +351,8 @@ internal fun DraftEntryFieldsEditor(
   markCompletedOnEdit: Boolean = true,
   showDurationField: Boolean = false,
   catalog: List<CatalogExercise> = emptyList(),
-  globalNormalRestSec: Int = AppSettings.DEFAULT_NORMAL_REST_SEC
+  globalNormalRestSec: Int = AppSettings.DEFAULT_NORMAL_REST_SEC,
+  previousNote: String = ""
 ) {
   fun applyEdit(transform: (DraftEntryInput) -> DraftEntryInput) {
     val next = transform(draft)
@@ -359,27 +360,33 @@ internal fun DraftEntryFieldsEditor(
   }
 
   when (draft.kind) {
-    BlockKind.SKILL_PREP, BlockKind.PLYO -> CompactField(
-      label = if (markCompletedOnEdit) tr("Feel / Duration Note (optional)", "Gefühl / Dauer-Notiz (optional)") else tr("Feel / Duration Note", "Gefühl / Dauer-Notiz"),
-      value = draft.difficultyNote,
-      keyboardType = KeyboardType.Text,
-      onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
-      modifier = Modifier.fillMaxWidth()
-    )
-    BlockKind.STRENGTH -> {
-      NextSessionSignalRow(draft.progressionSignal) { sig -> applyEdit { it.copy(progressionSignal = sig) } }
-      StrengthTimerAdjustStrip(draft, globalNormalRestSec, onUpdate, markCompletedOnEdit)
-      PerSetStrengthEditor(draft = draft, onUpdate = onUpdate, markCompletedOnEdit = markCompletedOnEdit)
+    BlockKind.SKILL_PREP, BlockKind.PLYO -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
       CompactField(
-        label = tr("Difficulty / Setup Note", "Schwierigkeit / Setup-Notiz"),
+        label = if (markCompletedOnEdit) tr("Feel / Duration Note (optional)", "Gefühl / Dauer-Notiz (optional)") else tr("Feel / Duration Note", "Gefühl / Dauer-Notiz"),
         value = draft.difficultyNote,
         keyboardType = KeyboardType.Text,
         onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
         modifier = Modifier.fillMaxWidth()
       )
+      PreviousNoteCaption(previousNote)
     }
-    BlockKind.INTERVAL -> IntervalExpandedFields(draft, showDurationField, ::applyEdit)
-    BlockKind.WOD -> WodDraftExpandedFields(draft, catalog, onUpdate, markCompletedOnEdit)
+    BlockKind.STRENGTH -> {
+      NextSessionSignalRow(draft.progressionSignal) { sig -> applyEdit { it.copy(progressionSignal = sig) } }
+      StrengthTimerAdjustStrip(draft, globalNormalRestSec, onUpdate, markCompletedOnEdit)
+      PerSetStrengthEditor(draft = draft, onUpdate = onUpdate, markCompletedOnEdit = markCompletedOnEdit)
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        CompactField(
+          label = tr("Difficulty / Setup Note", "Schwierigkeit / Setup-Notiz"),
+          value = draft.difficultyNote,
+          keyboardType = KeyboardType.Text,
+          onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
+          modifier = Modifier.fillMaxWidth()
+        )
+        PreviousNoteCaption(previousNote)
+      }
+    }
+    BlockKind.INTERVAL -> IntervalExpandedFields(draft, showDurationField, previousNote, ::applyEdit)
+    BlockKind.WOD -> WodDraftExpandedFields(draft, catalog, onUpdate, markCompletedOnEdit, previousNote)
   }
 }
 
@@ -387,6 +394,7 @@ internal fun DraftEntryFieldsEditor(
 private fun IntervalExpandedFields(
   draft: DraftEntryInput,
   showDurationField: Boolean,
+  previousNote: String,
   applyEdit: ((DraftEntryInput) -> DraftEntryInput) -> Unit
 ) {
   NextSessionSignalRow(draft.progressionSignal) { sig -> applyEdit { it.copy(progressionSignal = sig) } }
@@ -404,17 +412,23 @@ private fun IntervalExpandedFields(
       CompactField(tr("Avg Power (W)", "Ø Leistung (W)"), draft.avgPowerText, KeyboardType.Number, { v -> applyEdit { it.copy(avgPowerText = v) } }, Modifier.weight(1f))
       CompactField(tr("Total Mins", "Gesamt Min."), draft.durationMinText, KeyboardType.Decimal, { v -> applyEdit { it.copy(durationMinText = v) } }, Modifier.weight(1f))
     }
-    CompactField(
-      label = tr("Difficulty / Notes", "Schwierigkeit / Notizen"),
-      value = draft.difficultyNote,
-      keyboardType = KeyboardType.Text,
-      onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
-      modifier = Modifier.fillMaxWidth()
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      CompactField(
+        label = tr("Difficulty / Notes", "Schwierigkeit / Notizen"),
+        value = draft.difficultyNote,
+        keyboardType = KeyboardType.Text,
+        onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
+        modifier = Modifier.fillMaxWidth()
+      )
+      PreviousNoteCaption(previousNote)
+    }
   } else {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      CompactField(tr("Avg Power (W)", "Ø Leistung (W)"), draft.avgPowerText, KeyboardType.Number, { v -> applyEdit { it.copy(avgPowerText = v) } }, Modifier.weight(1f))
-      CompactField(tr("Difficulty / Notes", "Schwierigkeit / Notizen"), draft.difficultyNote, KeyboardType.Text, { v -> applyEdit { it.copy(difficultyNote = v) } }, Modifier.weight(1.5f))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CompactField(tr("Avg Power (W)", "Ø Leistung (W)"), draft.avgPowerText, KeyboardType.Number, { v -> applyEdit { it.copy(avgPowerText = v) } }, Modifier.weight(1f))
+        CompactField(tr("Difficulty / Notes", "Schwierigkeit / Notizen"), draft.difficultyNote, KeyboardType.Text, { v -> applyEdit { it.copy(difficultyNote = v) } }, Modifier.weight(1.5f))
+      }
+      PreviousNoteCaption(previousNote)
     }
   }
 }
@@ -488,25 +502,6 @@ fun PrAmberPill(text: String, compact: Boolean = false) {
       color = Color(0xFFFCD34D),
       modifier = Modifier.padding(horizontal = if (compact) 7.dp else 9.dp, vertical = if (compact) 2.dp else 3.dp)
     )
-  }
-}
-
-@Composable
-fun ProgressionSignalSelector(selected: ProgressionSignal, onSelect: (ProgressionSignal) -> Unit) {
-  val cs = MaterialTheme.colorScheme
-  Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-    listOf(
-      Triple(ProgressionSignal.MINUS, "−", cs.tertiaryContainer to cs.onTertiaryContainer),
-      Triple(ProgressionSignal.EQUAL, "=", cs.secondaryContainer to cs.onSecondaryContainer),
-      Triple(ProgressionSignal.PLUS, "+", cs.primaryContainer to cs.onPrimaryContainer)
-    ).forEach { (sig, sym, colors) ->
-      val active = selected == sig
-      Surface(onClick = { onSelect(sig) }, shape = CircleShape, color = if (active) colors.first else cs.surfaceContainerLowest) {
-        Box(modifier = Modifier.size(width = 36.dp, height = 32.dp), contentAlignment = Alignment.Center) {
-          Text(sym, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = if (active) colors.second else cs.onSurfaceVariant)
-        }
-      }
-    }
   }
 }
 

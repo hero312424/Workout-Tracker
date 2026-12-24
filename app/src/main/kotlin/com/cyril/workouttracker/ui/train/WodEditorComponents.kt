@@ -53,7 +53,8 @@ internal fun WodDraftExpandedFields(
   draft: DraftEntryInput,
   catalog: List<CatalogExercise>,
   onUpdate: (DraftEntryInput) -> Unit,
-  markCompletedOnEdit: Boolean
+  markCompletedOnEdit: Boolean,
+  previousNote: String = ""
 ) {
   val wod = draft.wodConfig ?: WodConfig()
   fun applyEdit(transform: (DraftEntryInput) -> DraftEntryInput) {
@@ -67,30 +68,33 @@ internal fun WodDraftExpandedFields(
     catalog = catalog,
     onChange = { nextWod -> applyEdit { it.copy(wodConfig = nextWod) } }
   )
-  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (wod.format == WodFormat.AMRAP || wod.format == WodFormat.ROUNDS || draft.wodCompletedRoundsText.isNotBlank()) {
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (wod.format == WodFormat.AMRAP || wod.format == WodFormat.ROUNDS || draft.wodCompletedRoundsText.isNotBlank()) {
+        CompactField(
+          label = tr("Rounds Done", "Runden erledigt"),
+          value = draft.wodCompletedRoundsText,
+          keyboardType = KeyboardType.Number,
+          onValueChange = { v -> applyEdit { it.copy(wodCompletedRoundsText = v) } },
+          modifier = Modifier.weight(0.9f)
+        )
+      }
       CompactField(
-        label = tr("Rounds Done", "Runden erledigt"),
-        value = draft.wodCompletedRoundsText,
-        keyboardType = KeyboardType.Number,
-        onValueChange = { v -> applyEdit { it.copy(wodCompletedRoundsText = v) } },
+        label = tr("Time (mins)", "Zeit (Min.)"),
+        value = draft.durationMinText,
+        keyboardType = KeyboardType.Decimal,
+        onValueChange = { v -> applyEdit { it.copy(durationMinText = v) } },
         modifier = Modifier.weight(0.9f)
       )
+      CompactField(
+        label = tr("Notes", "Notizen"),
+        value = draft.difficultyNote,
+        keyboardType = KeyboardType.Text,
+        onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
+        modifier = Modifier.weight(1.4f)
+      )
     }
-    CompactField(
-      label = tr("Time (mins)", "Zeit (Min.)"),
-      value = draft.durationMinText,
-      keyboardType = KeyboardType.Decimal,
-      onValueChange = { v -> applyEdit { it.copy(durationMinText = v) } },
-      modifier = Modifier.weight(0.9f)
-    )
-    CompactField(
-      label = tr("Notes", "Notizen"),
-      value = draft.difficultyNote,
-      keyboardType = KeyboardType.Text,
-      onValueChange = { v -> applyEdit { it.copy(difficultyNote = v) } },
-      modifier = Modifier.weight(1.4f)
-    )
+    PreviousNoteCaption(previousNote)
   }
 }
 
