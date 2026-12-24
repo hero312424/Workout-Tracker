@@ -26,3 +26,5 @@ Icon?
 releases/*.apk
 .last_reviewed_sha
 *.gdoc
+/Agent.md
+/AGENTS.md
