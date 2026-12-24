@@ -498,11 +498,12 @@ class WorkoutRepository(private val appContext: Context) {
     sourceSlotId: String?,
     title: String,
     drafts: List<DraftEntryInput>,
-    hrSummary: HeartRateSessionSummary? = null
+    hrSummary: HeartRateSessionSummary? = null,
+    sessionRpe: Int? = null
   ): WorkoutSession? = mutateStateReturningAndSync { current ->
     val now = System.currentTimeMillis()
     SessionStateReducer.commitSession(
-      current, "sess_${now}_${UUID.randomUUID().toString().take(6)}", date.toString(), now, sourceSlotId, title, drafts, hrSummary
+      current, "sess_${now}_${UUID.randomUUID().toString().take(6)}", date.toString(), now, sourceSlotId, title, drafts, hrSummary, sessionRpe
     )
   }
 
@@ -513,9 +514,10 @@ class WorkoutRepository(private val appContext: Context) {
   suspend fun updateLoggedSession(
     sessionId: String,
     title: String,
-    editedEntries: List<LoggedEntry>
+    editedEntries: List<LoggedEntry>,
+    sessionRpe: Int? = null
   ): WorkoutSession? = mutateStateReturningAndSync { current ->
-    SessionStateReducer.editSession(current, sessionId, title, editedEntries, System.currentTimeMillis())
+    SessionStateReducer.editSession(current, sessionId, title, editedEntries, System.currentTimeMillis(), sessionRpe)
   }
 
   suspend fun saveTemplate(template: DayTemplate) = mutateStateAndSync { current ->

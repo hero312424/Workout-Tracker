@@ -100,6 +100,7 @@ fun TrainScreen(viewModel: AppViewModel) {
   var showAddExerciseDialog by remember { mutableStateOf(false) }
   var showEditTemplateSheet by remember { mutableStateOf(false) }
   var showWorkoutPickerSheet by remember { mutableStateOf(false) }
+  var showRpeDialog by remember { mutableStateOf(false) }
   var inspectingProgressionTarget by remember { mutableStateOf<Triple<String, String, BlockKind>?>(null) }
 
   val completedCount = drafts.count { it.isCompleted && it.exerciseName.isNotBlank() }
@@ -124,8 +125,9 @@ fun TrainScreen(viewModel: AppViewModel) {
       { showEditTemplateSheet = true }, { id, name, kind -> inspectingProgressionTarget = Triple(id, name, kind) },
       Modifier.weight(1f).fillMaxWidth()
     )
-    TrainBottomLogBar(completedCount, { viewModel.resetCurrentDraft() }, { viewModel.saveCurrentSession() })
+    TrainBottomLogBar(completedCount, { viewModel.resetCurrentDraft() }, { if (completedCount > 0) showRpeDialog = true else viewModel.saveCurrentSession() })
   }
+  if (showRpeDialog) SaveSessionRpeDialog(onDismiss = { showRpeDialog = false }, onConfirm = { rpe -> showRpeDialog = false; viewModel.saveCurrentSession(rpe) })
   TrainOverlayDialogs(
     viewModel, state, catalog, slotKey, fallbackDaySlot, editableTemplate, selectedDay, displayedDate, isDateOverridden,
     showAddExerciseDialog, showEditTemplateSheet, showWorkoutPickerSheet, inspectingProgressionTarget,

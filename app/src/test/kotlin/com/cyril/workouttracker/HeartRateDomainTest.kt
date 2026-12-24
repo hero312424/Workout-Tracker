@@ -226,10 +226,10 @@ class HeartRateDomainTest {
 
     val legacyCsvLines = SessionStateReducer.exportCsv(legacyState).trim().lines()
     assertEquals(2, legacyCsvLines.size)
-    assertTrue(legacyCsvLines[0].endsWith(",difficulty_note,avg_hr_bpm,peak_hr_bpm,hr_z1_sec,hr_z2_sec,hr_z3_sec,hr_z4_sec,hr_z5_sec"))
+    assertTrue(legacyCsvLines[0].endsWith(",difficulty_note,avg_hr_bpm,peak_hr_bpm,hr_z1_sec,hr_z2_sec,hr_z3_sec,hr_z4_sec,hr_z5_sec,session_rpe"))
     val legacyCols = legacyCsvLines[1].split(",")
-    assertEquals(23, legacyCols.size)
-    assertEquals(listOf("", "", "", "", "", "", ""), legacyCols.takeLast(7))
+    assertEquals(24, legacyCols.size)
+    assertEquals(listOf("", "", "", "", "", "", "", ""), legacyCols.takeLast(8))
   }
 
   @Test
@@ -271,7 +271,7 @@ class HeartRateDomainTest {
     assertEquals(178, wtencSession.peakHrBpm)
     assertEquals(listOf(10, 120, 300, 180, 30), wtencSession.hrZoneSec)
 
-    val hrCols = SessionStateReducer.exportCsv(jsonRoundTrip).trim().lines()[1].split(",").takeLast(7)
+    val hrCols = SessionStateReducer.exportCsv(jsonRoundTrip).trim().lines()[1].split(",").drop(16).take(7)
     assertEquals(listOf("152", "178", "10", "120", "300", "180", "30"), hrCols)
 
     // Adversarial/malformed HR inputs are safely rejected/bounded
@@ -294,7 +294,7 @@ class HeartRateDomainTest {
         WorkoutSession("s_short_zones", "2026-12-03", 1_701_200_000_000L, title = "Short Zones", entries = listOf(strengthEntry("x1", "Squat")), avgHrBpm = 140, peakHrBpm = 160, hrZoneSec = listOf(12, 34))
       )
     )
-    assertEquals(listOf("140", "160", "12", "34", "", "", ""), SessionStateReducer.exportCsv(shortZonesState).trim().lines()[1].split(",").takeLast(7))
+    assertEquals(listOf("140", "160", "12", "34", "", "", ""), SessionStateReducer.exportCsv(shortZonesState).trim().lines()[1].split(",").drop(16).take(7))
 
     val crNoteState = PersistedAppState(
       sessions = listOf(

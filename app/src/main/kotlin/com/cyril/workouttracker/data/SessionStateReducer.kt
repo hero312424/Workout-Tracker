@@ -69,7 +69,8 @@ object SessionStateReducer {
     sourceSlotId: String?,
     title: String,
     drafts: List<DraftEntryInput>,
-    hrSummary: HeartRateSessionSummary? = null
+    hrSummary: HeartRateSessionSummary? = null,
+    sessionRpe: Int? = null
   ): Pair<PersistedAppState, WorkoutSession>? {
     val completedEntries = drafts
       .filter { it.isCompleted && it.exerciseName.isNotBlank() }
@@ -87,7 +88,8 @@ object SessionStateReducer {
       entries = completedEntries,
       avgHrBpm = sanitizedHr?.avgHrBpm,
       peakHrBpm = sanitizedHr?.peakHrBpm,
-      hrZoneSec = sanitizedHr?.hrZoneSec ?: emptyList()
+      hrZoneSec = sanitizedHr?.hrZoneSec ?: emptyList(),
+      sessionRpe = WorkoutSession.sanitizeRpe(sessionRpe)
     )
 
     val updatedSessions = (listOf(session) + current.sessions.filterNot { it.id == sessionId })
@@ -167,7 +169,8 @@ object SessionStateReducer {
     sessionId: String,
     title: String,
     editedEntries: List<LoggedEntry>,
-    updatedAtEpochMs: Long
+    updatedAtEpochMs: Long,
+    sessionRpe: Int? = null
   ): Pair<PersistedAppState, WorkoutSession>? {
     val existing = current.sessions.firstOrNull { it.id == sessionId } ?: return null
     val cleanedEntries = editedEntries
@@ -189,7 +192,8 @@ object SessionStateReducer {
     val updatedSession = existing.copy(
       title = title.trim().ifBlank { existing.title },
       entries = cleanedEntries,
-      updatedAtEpochMs = updatedAtEpochMs
+      updatedAtEpochMs = updatedAtEpochMs,
+      sessionRpe = sessionRpe?.let(WorkoutSession::sanitizeRpe) ?: existing.sessionRpe
     )
 
     val updatedSessions = current.sessions
@@ -414,7 +418,7 @@ object SessionStateReducer {
     }
 
     val sb = StringBuilder()
-    sb.appendLine("date,session_title,slot_id,exercise_name,kind,set_mode,sets,reps,weight_kg,intervals,work_sec,rest_sec,avg_power_w,total_duration_sec,progression_signal,difficulty_note,avg_hr_bpm,peak_hr_bpm,hr_z1_sec,hr_z2_sec,hr_z3_sec,hr_z4_sec,hr_z5_sec")
+    sb.appendLine("date,session_title,slot_id,exercise_name,kind,set_mode,sets,reps,weight_kg,intervals,work_sec,rest_sec,avg_power_w,total_duration_sec,progression_signal,difficulty_note,avg_hr_bpm,peak_hr_bpm,hr_z1_sec,hr_z2_sec,hr_z3_sec,hr_z4_sec,hr_z5_sec,session_rpe")
     state.sessions
       .sortedByDescending { it.completedAtEpochMs }
       .forEach { session ->
@@ -444,7 +448,8 @@ object SessionStateReducer {
               esc(zones.getOrNull(1)?.toString()),
               esc(zones.getOrNull(2)?.toString()),
               esc(zones.getOrNull(3)?.toString()),
-              esc(zones.getOrNull(4)?.toString())
+              esc(zones.getOrNull(4)?.toString()),
+              esc(session.sessionRpe?.toString())
             ).joinToString(",")
           )
         }

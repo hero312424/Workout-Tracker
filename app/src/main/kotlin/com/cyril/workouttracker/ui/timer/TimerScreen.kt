@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -28,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +46,7 @@ import com.cyril.workouttracker.data.DraftEntryInput
 import com.cyril.workouttracker.data.TimerPreset
 import com.cyril.workouttracker.data.TimerStageConfig
 import com.cyril.workouttracker.data.TimerStageType
+import com.cyril.workouttracker.data.WorkoutSession
 import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.data.formatSecondsToMinutesText
 import com.cyril.workouttracker.data.parseDurationToSeconds
@@ -57,6 +60,7 @@ import com.cyril.workouttracker.timer.WorkoutTimerCoordinator
 import com.cyril.workouttracker.ui.hr.HeartRateHeaderPill
 import com.cyril.workouttracker.ui.train.CompactField
 import com.cyril.workouttracker.ui.train.ProgressionSignalSelector
+import com.cyril.workouttracker.ui.train.SessionRpeSlider
 import com.cyril.workouttracker.ui.train.WodTimerTopBar
 import java.util.UUID
 
@@ -535,14 +539,18 @@ internal fun LogTimerSessionSheetContent(
   initialTitle: String,
   initialDraft: DraftEntryInput,
   isLinkedToTrain: Boolean,
-  onSave: (String, DraftEntryInput) -> Unit,
+  onSave: (String, DraftEntryInput, Int?) -> Unit,
   onCancel: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
   var title by remember { mutableStateOf(initialTitle) }
   var draft by remember { mutableStateOf(initialDraft) }
+  var sessionRpe by remember { mutableIntStateOf(WorkoutSession.DEFAULT_RPE) }
 
-  Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  Column(
+    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp)
+  ) {
     Text(tr("Log Timer Session", "Timer-Einheit speichern"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     OutlinedTextField(
       value = title,
@@ -576,9 +584,10 @@ internal fun LogTimerSessionSheetContent(
       Text(tr("Next Session Signal:", "Signal nächste Einheit:"), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
       ProgressionSignalSelector(selected = draft.progressionSignal, onSelect = { draft = draft.copy(progressionSignal = it) })
     }
+    if (!isLinkedToTrain) SessionRpeSlider(rpe = sessionRpe, onRpeChange = { sessionRpe = it })
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
       TextButton(onClick = onCancel) { Text(tr("Cancel", "Abbrechen")) }
-      Button(onClick = { onSave(title, draft) }, shape = CircleShape) {
+      Button(onClick = { onSave(title, draft, if (isLinkedToTrain) null else sessionRpe) }, shape = CircleShape) {
         Text(if (isLinkedToTrain) tr("Apply to Workout", "Ins Workout übernehmen") else tr("Save Log", "Speichern"), fontWeight = FontWeight.Bold)
       }
     }

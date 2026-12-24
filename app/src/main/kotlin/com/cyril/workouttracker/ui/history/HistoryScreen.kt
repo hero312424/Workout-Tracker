@@ -58,6 +58,7 @@ import com.cyril.workouttracker.i18n.LocalAppLanguage
 import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
 import com.cyril.workouttracker.i18n.tr
 import com.cyril.workouttracker.ui.theme.AppIcons
+import com.cyril.workouttracker.ui.train.SessionRpeSlider
 import com.cyril.workouttracker.ui.train.DraftEntryFieldsEditor
 import com.cyril.workouttracker.ui.train.TonalSignalBadge
 
@@ -132,8 +133,8 @@ fun HistoryScreen(viewModel: AppViewModel) {
       SessionEditorSheetContent(
         session = sessionToEdit,
         catalog = catalog,
-        onSave = { updatedTitle, updatedDrafts ->
-          viewModel.updateLoggedSession(sessionToEdit.id, updatedTitle, updatedDrafts)
+        onSave = { updatedTitle, updatedDrafts, updatedRpe ->
+          viewModel.updateLoggedSession(sessionToEdit.id, updatedTitle, updatedDrafts, updatedRpe)
           editingSession = null
         },
         onCancel = { editingSession = null }
@@ -190,11 +191,24 @@ private fun SessionHistoryCard(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text(localizeTemplateDisplayTitle(session.title, LocalAppLanguage.current), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          Text(
-            text = "${session.dateIso}  •  ${session.entries.size} ${tr("movement(s)", "Übung(en)")}",
-            style = MaterialTheme.typography.bodySmall,
-            color = cs.onSurfaceVariant
-          )
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              text = "${session.dateIso}  •  ${session.entries.size} ${tr("movement(s)", "Übung(en)")}",
+              style = MaterialTheme.typography.bodySmall,
+              color = cs.onSurfaceVariant
+            )
+            session.sessionRpe?.let { rpe ->
+              Surface(color = cs.secondaryContainer, shape = CircleShape) {
+                Text(
+                  text = "RPE $rpe/10",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = cs.onSecondaryContainer,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+            }
+          }
         }
         if (!confirmDelete) {
           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -299,69 +313,42 @@ private data class EditableSessionEntry(
 private fun SessionEditorSheetContent(
   session: WorkoutSession,
   catalog: List<CatalogExercise>,
-  onSave: (title: String, drafts: List<DraftEntryInput>) -> Unit,
+  onSave: (title: String, drafts: List<DraftEntryInput>, sessionRpe: Int?) -> Unit,
   onCancel: () -> Unit
 ) {
   val cs = MaterialTheme.colorScheme
   var title by remember(session.id) { mutableStateOf(session.title) }
+  var sessionRpe by remember(session.id) { mutableStateOf(session.sessionRpe) }
   var entries by remember(session.id) {
-    mutableStateOf(
-      session.entries.mapIndexed { idx, entry ->
-        EditableSessionEntry(key = "${idx}_${entry.itemId}", draft = entry.toDraftEntryInput())
-      }
-    )
+    mutableStateOf(session.entries.mapIndexed { idx, entry -> EditableSessionEntry("${idx}_${entry.itemId}", entry.toDraftEntryInput()) })
   }
 
-  Column(
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp)
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
+  Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
       Column(modifier = Modifier.weight(1f)) {
         Text(tr("Edit Session", "Einheit bearbeiten"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text(
-          text = "${session.dateIso}  •  ${entries.size} ${tr("movement(s)", "Übung(en)")}",
-          style = MaterialTheme.typography.bodySmall,
-          color = cs.onSurfaceVariant
-        )
+        Text("${session.dateIso}  •  ${entries.size} ${tr("movement(s)", "Übung(en)")}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
       }
       Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = onCancel) { Text(tr("Cancel", "Abbrechen")) }
-        Button(
-          onClick = { onSave(title, entries.map { it.draft }) },
-          enabled = entries.any { it.draft.exerciseName.isNotBlank() },
-          shape = CircleShape
-        ) {
+        Button(onClick = { onSave(title, entries.map { it.draft }, sessionRpe) }, enabled = entries.any { it.draft.exerciseName.isNotBlank() }, shape = CircleShape) {
           Text(tr("Save", "Speichern"), fontWeight = FontWeight.Bold)
         }
       }
     }
-
     OutlinedTextField(
-      value = title,
-      onValueChange = { title = it },
-      label = { Text(tr("Session Title", "Titel der Einheit")) },
-      singleLine = true,
-      shape = RoundedCornerShape(12.dp),
-      modifier = Modifier.fillMaxWidth()
+      value = title, onValueChange = { title = it }, label = { Text(tr("Session Title", "Titel der Einheit")) },
+      singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
     )
-
-    LazyColumn(
-      modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 420.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    if (sessionRpe != null) SessionRpeSlider(rpe = sessionRpe!!, onRpeChange = { sessionRpe = it })
+    else TextButton(onClick = { sessionRpe = WorkoutSession.DEFAULT_RPE }, contentPadding = PaddingValues(0.dp)) {
+      Text(tr("+ Add Session RPE", "+ Session-RPE hinzufügen"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       items(entries, key = { it.key }) { item ->
         EditableSessionEntryCard(
-          draft = item.draft,
-          catalog = catalog,
-          canRemove = entries.size > 1,
-          onUpdate = { updated ->
-            entries = entries.map { if (it.key == item.key) it.copy(draft = updated) else it }
-          },
+          draft = item.draft, catalog = catalog, canRemove = entries.size > 1,
+          onUpdate = { updated -> entries = entries.map { if (it.key == item.key) it.copy(draft = updated) else it } },
           onRemove = { entries = entries.filterNot { it.key == item.key } }
         )
       }

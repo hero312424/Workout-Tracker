@@ -18,6 +18,7 @@ import com.cyril.workouttracker.data.SetMode
 import com.cyril.workouttracker.data.VaultCrypto
 import com.cyril.workouttracker.data.VaultDecryptionException
 import com.cyril.workouttracker.data.WeekParity
+import com.cyril.workouttracker.data.WorkoutSession
 import com.cyril.workouttracker.data.WorkoutTimeMode
 import com.cyril.workouttracker.data.decryptVaultForKeyChange
 import com.cyril.workouttracker.data.readStreamBounded
@@ -565,5 +566,26 @@ class VaultSyncAndUpdaterTest {
     assertThrows<VaultDecryptionException> { decryptVaultForKeyChange(encWithOld, newKey = newKey, prevKey = wrongKey) }
     assertThrows<VaultDecryptionException> { decryptVaultForKeyChange(encWithOld, newKey = newKey, prevKey = newKey) }
     assertThrows<VaultDecryptionException> { decryptVaultForKeyChange(encWithOld, newKey = newKey, prevKey = null) }
+  }
+
+  @Test
+  fun `sessionRpe round-trips through VaultCrypto and legacy JSON without sessionRpe decodes as null`() {
+    val session = WorkoutSession(
+      id = "s_rpe_vault",
+      dateIso = "2026-12-24",
+      completedAtEpochMs = 100_000L,
+      title = "Vault RPE Session",
+      sessionRpe = 7
+    )
+    val state = PersistedAppState(sessions = listOf(session))
+    val key = "rpe-vault-roundtrip-key!"
+
+    val encrypted = VaultCrypto.encryptState(state, key)
+    val decrypted = VaultCrypto.decryptState(encrypted, key)
+    assertEquals(7, decrypted.sessions.single().sessionRpe)
+
+    val legacyJson = """{"sessions":[{"id":"s_legacy","dateIso":"2026-01-01","completedAtEpochMs":1,"title":"Old"}]}"""
+    val legacyDecoded = SessionStateReducer.parseImportJson(legacyJson)
+    assertEquals(null, legacyDecoded.sessions.single().sessionRpe)
   }
 }

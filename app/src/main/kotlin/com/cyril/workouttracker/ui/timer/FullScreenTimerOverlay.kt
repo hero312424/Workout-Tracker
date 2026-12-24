@@ -102,9 +102,9 @@ fun FullScreenTimerOverlay(viewModel: AppViewModel) {
         initialTitle = initialTitle,
         initialDraft = initialDraft,
         isLinkedToTrain = linkedOrigin != null,
-        onSave = { title, finalDraft ->
+        onSave = { title, finalDraft, sessionRpe ->
           if (linkedOrigin != null) viewModel.applyLinkedTimerResult(linkedOrigin, finalDraft.copy(exerciseName = title))
-          else viewModel.logStandaloneTimerDraft(title, finalDraft)
+          else viewModel.logStandaloneTimerDraft(title, finalDraft, sessionRpe)
           logDraftSheet = null
           WorkoutTimerCoordinator.stopAndClearWod(context)
         },

@@ -463,7 +463,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun saveCurrentSession() {
+  fun saveCurrentSession(sessionRpe: Int? = null) {
     val draftKey = currentDraftKey()
     val slotKey = currentSlotKey()
     val drafts = _draftsBySlot.value[draftKey] ?: ensureDraftsForCurrentSlot()
@@ -483,7 +483,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val sourceSlot = if (slotKey == CUSTOM_SLOT_KEY || slotKey == DayTemplate.REST_OPEN_SLOT_ID) null else slotKey
     val hrSummary = HeartRateMonitorCoordinator.snapshotSessionHr()
     viewModelScope.launch {
-      val saved = repository.commitWorkoutSession(today, sourceSlot, title, drafts, hrSummary) ?: return@launch
+      val saved = repository.commitWorkoutSession(today, sourceSlot, title, drafts, hrSummary, sessionRpe) ?: return@launch
       HeartRateMonitorCoordinator.resetSessionHr()
       clearSlotDraftsState(draftKey, slotKey, resetTimeMode = true)
       repository.persistOrClearActiveDraftsNow(buildActiveDraftsSnapshot())
@@ -518,11 +518,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   fun flushActiveDraftsNow() { val s = buildActiveDraftsSnapshot(); viewModelScope.launch { repository.persistOrClearActiveDraftsNow(s) } }
   fun syncVaultOnResumeIfNeeded() { viewModelScope.launch { repository.syncOnResumeIfNeeded() } }
 
-  fun logStandaloneTimerDraft(title: String, draft: DraftEntryInput) {
+  fun logStandaloneTimerDraft(title: String, draft: DraftEntryInput, sessionRpe: Int? = null) {
     val (cleanTitle, cleanDraft) = TimerEngine.normalizeStandaloneTimerLog(title, draft)
     val hrSummary = HeartRateMonitorCoordinator.snapshotSessionHr()
     viewModelScope.launch {
-      val saved = repository.commitWorkoutSession(today, null, cleanTitle, listOf(cleanDraft), hrSummary)
+      val saved = repository.commitWorkoutSession(today, null, cleanTitle, listOf(cleanDraft), hrSummary, sessionRpe)
       if (saved != null) {
         HeartRateMonitorCoordinator.resetSessionHr()
         postMessage(l("Saved timer session: ${saved.title}", "Timer-Einheit gespeichert: ${saved.title}"))
@@ -569,7 +569,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun updateLoggedSession(sessionId: String, title: String, drafts: List<DraftEntryInput>) {
+  fun updateLoggedSession(sessionId: String, title: String, drafts: List<DraftEntryInput>, sessionRpe: Int? = null) {
     val existing = appState.value.sessions.firstOrNull { it.id == sessionId } ?: return
     val editedEntries = drafts.filter { it.exerciseName.isNotBlank() }.map { it.toLoggedEntry(existing.dateIso) }
     if (editedEntries.isEmpty()) {
@@ -577,7 +577,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
     viewModelScope.launch {
-      val updated = repository.updateLoggedSession(sessionId, title, editedEntries) ?: return@launch
+      val updated = repository.updateLoggedSession(sessionId, title, editedEntries, sessionRpe) ?: return@launch
       evictCleanDraftPreviews()
       postMessage(l("Updated '${updated.title}' & progression.", "'${updated.title}' & Progression aktualisiert."))
     }

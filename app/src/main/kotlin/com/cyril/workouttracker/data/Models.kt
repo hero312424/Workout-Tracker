@@ -282,8 +282,16 @@ data class WorkoutSession(
   val entries: List<LoggedEntry> = emptyList(),
   val avgHrBpm: Int? = null,
   val peakHrBpm: Int? = null,
-  val hrZoneSec: List<Int> = emptyList()
-)
+  val hrZoneSec: List<Int> = emptyList(),
+  val sessionRpe: Int? = null
+) {
+  companion object {
+    const val MIN_RPE = 1
+    const val MAX_RPE = 10
+    const val DEFAULT_RPE = 7
+    fun sanitizeRpe(rpe: Int?): Int? = rpe?.coerceIn(MIN_RPE, MAX_RPE)
+  }
+}
 
 @Serializable
 data class ActiveWorkoutDraftsSnapshot(
