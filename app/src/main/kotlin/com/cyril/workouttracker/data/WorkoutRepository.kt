@@ -113,7 +113,19 @@ internal fun decryptVaultForKeyChange(
   }
 }
 
-class WorkoutRepository(private val appContext: Context) {
+internal fun persistAtomicallyOrNotify(
+  file: File,
+  content: String,
+  onWriteError: ((String) -> Unit)? = null,
+  writer: (File, String) -> Unit = ::writeTextAtomic
+): Boolean = runCatching { writer(file, content) }
+  .onFailure { err -> onWriteError?.invoke(err.message?.takeIf { it.isNotBlank() } ?: err.javaClass.simpleName) }
+  .isSuccess
+
+class WorkoutRepository(
+  private val appContext: Context,
+  private val onDiskWriteError: ((String) -> Unit)? = null
+) {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val mutex = Mutex()
@@ -172,7 +184,7 @@ class WorkoutRepository(private val appContext: Context) {
 
   private fun saveVaultConfig(next: DriveVaultConfig) {
     _vaultConfig.value = next
-    runCatching { writeTextAtomic(vaultConfigFile, json.encodeToString(next)) }
+    persistAtomicallyOrNotify(vaultConfigFile, json.encodeToString(next), onDiskWriteError)
   }
 
   fun loadActiveWorkoutDrafts(): ActiveWorkoutDraftsSnapshot? = draftStore.load()
@@ -203,7 +215,7 @@ class WorkoutRepository(private val appContext: Context) {
   }
 
   private fun persistDisk(next: PersistedAppState) {
-    runCatching { writeTextAtomic(stateFile, json.encodeToString(next)) }
+    persistAtomicallyOrNotify(stateFile, json.encodeToString(next), onDiskWriteError)
   }
 
   fun readCurrentUnsealedKey(): String? = unsealCurrentKey(_vaultConfig.value)

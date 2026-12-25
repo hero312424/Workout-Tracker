@@ -8,7 +8,9 @@ import com.cyril.workouttracker.data.DriveSyncStatus
 import com.cyril.workouttracker.data.DriveVaultConfig
 import com.cyril.workouttracker.data.GitHubReleaseEvaluator
 import com.cyril.workouttracker.data.ImportBackupResult
+import com.cyril.workouttracker.data.persistAtomicallyOrNotify
 import com.cyril.workouttracker.data.runSuspendCatching
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -362,6 +364,28 @@ class VaultAndApkSyncControllerTest {
       controller.triggerManualApkUpdateCheck()
       yield()
       assertTrue(notices.isEmpty())
+    }
+  }
+
+  @Test
+  fun `persistAtomicallyOrNotify writes cleanly on healthy storage and surfaces IOException message on full disk`() {
+    val tmp = kotlin.io.path.createTempDirectory("wt_disk_test").toFile()
+    try {
+      val errors = mutableListOf<String>()
+      val stateFile = File(tmp, "workout_tracker_state.json")
+      assertTrue(persistAtomicallyOrNotify(stateFile, """{"ok":true}""", errors::add))
+      assertEquals("""{"ok":true}""", stateFile.readText())
+      assertTrue(errors.isEmpty())
+
+      assertFalse(
+        persistAtomicallyOrNotify(stateFile, """{"ok":false}""", errors::add) { _, _ ->
+          throw IOException("No space left on device")
+        }
+      )
+      assertEquals(listOf("No space left on device"), errors)
+      assertEquals("""{"ok":true}""", stateFile.readText())
+    } finally {
+      tmp.deleteRecursively()
     }
   }
 }

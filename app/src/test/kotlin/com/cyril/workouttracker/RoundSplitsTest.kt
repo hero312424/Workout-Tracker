@@ -100,4 +100,45 @@ class RoundSplitsTest {
       WorkoutTimerCoordinator.resetForTest()
     }
   }
+
+  @Test
+  fun `For Time Finish auto-appends final lap split only when N minus 1 splits were tapped`() {
+    var nowMs = 1_000L
+    WorkoutTimerCoordinator.resetForTest(clock = { nowMs }, cueSink = { _, _ -> }, serviceSync = { }, jobFactory = { Job() })
+    try {
+      val ft3 = TimerPreset(
+        "ft_3r", "Helen", prepCountdownSec = 10,
+        stages = listOf(TimerStageConfig("s1", "3R For Time", TimerStageType.FOR_TIME, rounds = 3, durationSec = 900, wodConfig = WodConfig(format = WodFormat.FOR_TIME, rounds = 3, timeCapSec = 900)))
+      )
+      // State 1: 2 intermediate taps (60s, 125s) + Finish at 185s -> appends final R3 split (185s) & HR
+      HeartRateMonitorCoordinator.resetSessionHr()
+      WorkoutTimerCoordinator.startWodPreset(null, ft3, isStandalone = false)
+      nowMs += 10_000L; WorkoutTimerCoordinator.stepTick()
+      HeartRateMonitorCoordinator.recordSessionHrForTest(150, 20_000L, 190)
+      nowMs += 60_000L; WorkoutTimerCoordinator.incrementManualRound()
+      HeartRateMonitorCoordinator.recordSessionHrForTest(162, 90_000L, 190)
+      nowMs += 65_000L; WorkoutTimerCoordinator.incrementManualRound()
+      HeartRateMonitorCoordinator.recordSessionHrForTest(174, 150_000L, 190)
+      nowMs += 60_000L; WorkoutTimerCoordinator.finishCurrentStageEarly(null)
+      val autoDone = WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod
+      assertEquals(3, autoDone.snapshot.manualCounter)
+      assertEquals(listOf(60, 70 - 5, 60), RoundSplits.splitsFromCumulative(autoDone.roundCumSec))
+      assertEquals(listOf(150, 162, 174), autoDone.roundAvgHrBpm)
+
+      // State 2: 0 intermediate taps + Finish -> no phantom split
+      WorkoutTimerCoordinator.startWodPreset(null, ft3, isStandalone = false)
+      nowMs += 55_000L; WorkoutTimerCoordinator.finishCurrentStageEarly(null)
+      assertEquals(emptyList<Int>(), (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod).roundCumSec)
+
+      // State 3: All 3 rounds already tapped before Finish -> no duplicate 4th split
+      WorkoutTimerCoordinator.startWodPreset(null, ft3, isStandalone = false)
+      nowMs += 10_000L; WorkoutTimerCoordinator.stepTick()
+      repeat(3) { nowMs += 40_000L; WorkoutTimerCoordinator.incrementManualRound() }
+      nowMs += 5_000L; WorkoutTimerCoordinator.finishCurrentStageEarly(null)
+      assertEquals(listOf(40, 80, 120), (WorkoutTimerCoordinator.timerState.value as ActiveTimerUiState.Wod).roundCumSec)
+    } finally {
+      HeartRateMonitorCoordinator.resetSessionHr()
+      WorkoutTimerCoordinator.resetForTest()
+    }
+  }
 }

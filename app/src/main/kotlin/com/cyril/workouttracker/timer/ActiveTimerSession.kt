@@ -1,6 +1,7 @@
 package com.cyril.workouttracker.timer
 
 import com.cyril.workouttracker.data.TimerPreset
+import com.cyril.workouttracker.data.TimerStageType
 
 /** Single mutually-exclusive UI state for all workout timers. */
 sealed interface ActiveTimerUiState {
@@ -238,10 +239,21 @@ internal sealed interface RuntimeTimerSession {
         roundCumSec = current.roundCumSec + cumSec, roundAvgHrBpm = current.roundAvgHrBpm + takeRoundHrBpm()
       ))
     }
-    fun finishCurrentStageEarly(current: ActiveTimerUiState.Wod, nowMs: Long): TimerStepResult? {
+    fun finishCurrentStageEarly(
+      current: ActiveTimerUiState.Wod,
+      nowMs: Long,
+      takeRoundHrBpm: () -> Int = { 0 }
+    ): TimerStepResult? {
       if (current.isCompleted) return null
       val nowElapsed = if (current.isRunning) accumulatedMs + elapsedSince(lastStartRealtimeMs, nowMs) else accumulatedMs
       val prepMs = preset.prepCountdownSec.coerceAtLeast(0) * 1000L
+      val stage = preset.stages.getOrNull(current.snapshot.stageIndex)
+      val targetRounds = stage?.wodConfig?.rounds ?: stage?.rounds ?: 0
+      val autoFinalSplit = nowElapsed >= prepMs &&
+        stage?.type == TimerStageType.FOR_TIME &&
+        targetRounds >= 2 &&
+        current.roundCumSec.isNotEmpty() &&
+        current.roundCumSec.size == targetRounds - 1
       val (nextAcc, nextEarly) = if (nowElapsed < prepMs) prepMs to earlyFinishedSec else {
         var stageStartMs = prepMs
         for (i in 0 until current.snapshot.stageIndex.coerceIn(0, preset.stages.size)) {
@@ -250,9 +262,23 @@ internal sealed interface RuntimeTimerSession {
         val inStageSec = ((nowElapsed - stageStartMs).coerceAtLeast(0L) / 1000L).toInt()
         (stageStartMs + inStageSec * 1000L) to (earlyFinishedSec + (current.snapshot.stageIndex to inStageSec))
       }
-      val next = copy(accumulatedMs = nextAcc, lastStartRealtimeMs = nowMs, earlyFinishedSec = nextEarly)
+      val nextCounter = if (autoFinalSplit) manualCounter + 1 else manualCounter
+      val nextCum = if (autoFinalSplit) {
+        current.roundCumSec + maxOf(((nowElapsed - prepMs) / 1000L).toInt(), current.roundCumSec.last() + 1)
+      } else current.roundCumSec
+      val nextHr = if (autoFinalSplit) current.roundAvgHrBpm + takeRoundHrBpm() else current.roundAvgHrBpm
+      val next = copy(
+        accumulatedMs = nextAcc,
+        lastStartRealtimeMs = nowMs,
+        manualCounter = nextCounter,
+        earlyFinishedSec = nextEarly
+      )
       val updated = next.evaluate(nextAcc, current.isRunning)
-      return TimerStepResult(next, current.copy(snapshot = updated), TimerEngine.detectCueBetween(current.snapshot, updated))
+      return TimerStepResult(
+        next,
+        current.copy(snapshot = updated, roundCumSec = nextCum, roundAvgHrBpm = nextHr),
+        TimerEngine.detectCueBetween(current.snapshot, updated)
+      )
     }
     companion object {
       fun start(preset: TimerPreset, isStandalone: Boolean, origin: LinkedTimerOrigin?, nowMs: Long, ghostCumSec: List<Int> = emptyList()): TimerStepResult {

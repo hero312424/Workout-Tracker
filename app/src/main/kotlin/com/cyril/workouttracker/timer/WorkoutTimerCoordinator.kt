@@ -357,7 +357,7 @@ object WorkoutTimerCoordinator {
   fun finishCurrentStageEarly(context: Context?) {
     val state = _timerState.value as? ActiveTimerUiState.Wod ?: return
     val session = runtimeSession as? RuntimeTimerSession.Wod ?: return
-    val step = session.finishCurrentStageEarly(state, realtimeClock()) ?: return
+    val step = session.finishCurrentStageEarly(state, realtimeClock(), HeartRateMonitorCoordinator::takeRoundAvgHr) ?: return
     applyMutation(context, step)
   }
 

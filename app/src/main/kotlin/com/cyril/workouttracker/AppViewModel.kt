@@ -52,7 +52,7 @@ data class SnackbarNotice(
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
-  private val repository = WorkoutRepository(application.applicationContext)
+  private val repository = WorkoutRepository(application.applicationContext, ::notifyDiskWriteFailure)
 
   val appState: StateFlow<PersistedAppState> = repository.state
   val activeTimerState: StateFlow<ActiveTimerUiState> = WorkoutTimerCoordinator.timerState
@@ -143,6 +143,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
   fun clearSnackbar() { _snackbarNotice.value = null }
   fun postMessage(msg: String) { _snackbarNotice.value = SnackbarNotice(msg) }
+  private fun notifyDiskWriteFailure(detail: String) = postMessage(
+    l("Local storage write failed ($detail). Free space or sync Drive backup.", "Lokales Speichern fehlgeschlagen ($detail). Speicherplatz freigeben oder Drive-Backup synchronisieren.")
+  )
   fun postUndoMessage(msg: String, onUndo: () -> Unit) {
     _snackbarNotice.value = SnackbarNotice(message = msg, actionLabel = l("Undo", "Rückgängig"), onAction = onUndo)
   }
@@ -540,10 +543,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         repository.setDateSlotOverride(displayedDateFor(), "")
       }
       val (reconciledDrafts, reconciledActive) = WorkoutDraftBuilder.reconcileDirtyDraftsOnTemplateEdit(
-        updatedTemplate = updated,
-        state = appState.value,
-        draftsBySlot = _draftsBySlot.value,
-        activeDraftKeys = _activeDraftKeys.value
+        updated, appState.value, _draftsBySlot.value, _activeDraftKeys.value
       )
       _activeDraftKeys.value = reconciledActive
       _draftsBySlot.value = reconciledDrafts
