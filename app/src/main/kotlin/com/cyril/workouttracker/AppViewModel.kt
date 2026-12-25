@@ -22,6 +22,7 @@ import com.cyril.workouttracker.data.WodConfig
 import com.cyril.workouttracker.data.WorkoutDraftBuilder
 import com.cyril.workouttracker.data.WorkoutRepository
 import com.cyril.workouttracker.data.WorkoutTimeMode
+import com.cyril.workouttracker.data.runSuspendCatching
 import com.cyril.workouttracker.data.writeUriBytesTruncated
 import com.cyril.workouttracker.hr.HeartRateConnectionState
 import com.cyril.workouttracker.hr.HeartRateMonitorCoordinator
@@ -154,7 +155,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
   private fun exportToUri(uri: Uri, successMsg: String, buildPayload: () -> ByteArray) {
     viewModelScope.launch(Dispatchers.IO) {
-      runCatching {
+      runSuspendCatching {
         writeUriBytesTruncated(
           getApplication<Application>().contentResolver,
           uri,

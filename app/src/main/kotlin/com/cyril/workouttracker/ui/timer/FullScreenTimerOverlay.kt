@@ -294,7 +294,7 @@ private fun WodFullScreenActions(
       }
     }
     if (!snap.isCompleted) GhostPaceText(wod, palette, Modifier.align(Alignment.CenterHorizontally))
-    if (!snap.isCompleted && isManualRoundStage) {
+    if (!snap.isCompleted && snap.phaseKind != ActivePhaseKind.PREP && isManualRoundStage) {
       FilledTonalButton(
         onClick = onIncrementRound, colors = tonalTimerButtonColors(palette),
         modifier = Modifier.fillMaxWidth().height(50.dp), shape = CircleShape

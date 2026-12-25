@@ -95,7 +95,11 @@ class VaultAndApkSyncController internal constructor(
   fun dismissUpdateBanner(versionCode: Long) { _dismissedUpdateVersionCode.value = versionCode }
 
   private fun <T> launchResultMessage(action: suspend () -> Result<T>, onSuccess: (T) -> String, fallbackError: () -> String) {
-    scope.launch { action().onSuccess { showNotice(onSuccess(it)) }.onFailure { showNotice(it.message ?: fallbackError()) } }
+    scope.launch {
+      action()
+        .onSuccess { showNotice(onSuccess(it)) }
+        .onFailure { if (it is CancellationException) throw it; showNotice(it.message ?: fallbackError()) }
+    }
   }
 
   fun saveEncryptionKey(rawKey: String) = launchResultMessage(
@@ -152,7 +156,7 @@ class VaultAndApkSyncController internal constructor(
       flushActiveDrafts()
       apk.downloadAndBuildInstallIntent(context)
         .onSuccess { intent -> runCatching { context.startActivity(intent) }.onFailure { showNotice(it.message ?: l("Failed to launch installer.", "Installer konnte nicht gestartet werden.")) } }
-        .onFailure { showNotice(it.message ?: l("Update download failed — tap Check Now.", "Update-Download fehlgeschlagen — tippe auf Jetzt prüfen.")) }
+        .onFailure { if (it is CancellationException) throw it; showNotice(it.message ?: l("Update download failed — tap Check Now.", "Update-Download fehlgeschlagen — tippe auf Jetzt prüfen.")) }
     }
   }
 

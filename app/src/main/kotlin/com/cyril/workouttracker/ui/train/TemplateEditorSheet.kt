@@ -262,38 +262,45 @@ private fun TemplateAddExerciseCard(
         onStrengthTimingChange = { newStrengthTimingSec = it },
         onWodConfigChange = { newWodConfig = it }
       )
-      Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        BlockKindChipRow(
-          selected = newItemKind,
-          labelFontSize = 11.sp,
-          onSelect = {
-            newItemKind = it
-            if (it != BlockKind.STRENGTH) { newItemSetMode = SetMode.NORMAL; newStrengthTimingSec = null }
-          }
-        )
-        Button(
-          onClick = {
-            val resolvedName = newItemName.trim().ifEmpty { if (newItemKind == BlockKind.WOD) newWodConfig.format.chipLabel() else "" }
-            val created = buildManualTemplateItem(
-              slotId, resolvedName, newItemKind, newItemSetMode, newItemTarget, newItemKbSwap,
-              if (newItemKind == BlockKind.WOD) newWodConfig.sanitized() else null,
-              intervalDefaults = if (newItemKind == BlockKind.INTERVAL) Triple(newIntervalRounds, newIntervalWorkSec, newIntervalRestSec) else null,
-              strengthTimingSec = if (newItemKind == BlockKind.STRENGTH) newStrengthTimingSec else null
-            ) ?: return@Button
-            onAddItem(created)
-            newItemName = ""
-            newItemTarget = ""
-            newItemKbSwap = ""
-            newStrengthTimingSec = null
-            newWodConfig = WodConfig()
-          },
-          enabled = newItemName.isNotBlank() || newItemKind == BlockKind.WOD,
-          shape = CircleShape,
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-          modifier = Modifier.height(34.dp)
-        ) { Text(tr("+ Add", "+ Hinzufügen"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-      }
+      TemplateAddFooterRow(
+        selectedKind = newItemKind,
+        canAdd = newItemName.isNotBlank() || newItemKind == BlockKind.WOD,
+        onSelectKind = {
+          newItemKind = it
+          if (it != BlockKind.STRENGTH) { newItemSetMode = SetMode.NORMAL; newStrengthTimingSec = null }
+        },
+        onAdd = {
+          val resolvedName = newItemName.trim().ifEmpty { if (newItemKind == BlockKind.WOD) newWodConfig.format.chipLabel() else "" }
+          val created = buildManualTemplateItem(
+            slotId, resolvedName, newItemKind, newItemSetMode, newItemTarget, newItemKbSwap,
+            if (newItemKind == BlockKind.WOD) newWodConfig.sanitized() else null,
+            intervalDefaults = if (newItemKind == BlockKind.INTERVAL) Triple(newIntervalRounds, newIntervalWorkSec, newIntervalRestSec) else null,
+            strengthTimingSec = if (newItemKind == BlockKind.STRENGTH) newStrengthTimingSec else null
+          ) ?: return@TemplateAddFooterRow
+          onAddItem(created)
+          newItemName = ""; newItemTarget = ""; newItemKbSwap = ""; newStrengthTimingSec = null; newWodConfig = WodConfig()
+        }
+      )
     }
+  }
+}
+
+@Composable
+private fun TemplateAddFooterRow(
+  selectedKind: BlockKind,
+  canAdd: Boolean,
+  onSelectKind: (BlockKind) -> Unit,
+  onAdd: () -> Unit
+) {
+  Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+    BlockKindChipRow(selected = selectedKind, labelFontSize = 11.sp, onSelect = onSelectKind)
+    Button(
+      onClick = onAdd,
+      enabled = canAdd,
+      shape = CircleShape,
+      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+      modifier = Modifier.height(34.dp)
+    ) { Text(tr("+ Add", "+ Hinzufügen"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
   }
 }
 
@@ -365,20 +372,21 @@ private fun TemplateNewItemFields(
     BlockKind.INTERVAL -> IntervalStepperStrip(newIntervalRounds, newIntervalWorkSec, newIntervalRestSec, onIntervalChange)
     BlockKind.STRENGTH -> {
       SetModeSegmentedRow(selected = newItemSetMode, onSelect = onSetModeChange)
-      val (label, baseSec, minSec, maxSec) = when (newItemSetMode) {
-        SetMode.DENSE -> listOf(tr("5D Cadence", "5D Intervall"), 60, LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC, LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC)
-        SetMode.THREE_X_MAX -> listOf(tr("Rest Break", "Satzpause"), 60, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC)
-        SetMode.NORMAL -> listOf(tr("Exercise Rest (optional)", "Satzpause (optional)"), 120, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC)
+      when (newItemSetMode) {
+        SetMode.DENSE -> FixedSecStepperRow(
+          tr("5D Cadence", "5D Intervall"), newStrengthTimingSec ?: 60,
+          LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC, LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC, onStep = onStrengthTimingChange
+        )
+        SetMode.THREE_X_MAX -> FixedSecStepperRow(
+          tr("Rest Break", "Satzpause"), newStrengthTimingSec ?: 60,
+          LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC, onStep = onStrengthTimingChange
+        )
+        SetMode.NORMAL -> FixedSecStepperRow(
+          tr("Exercise Rest (optional)", "Satzpause (optional)"), newStrengthTimingSec ?: 120,
+          LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC,
+          valueOverride = if (newStrengthTimingSec == null) tr("Global", "Global") else null, onStep = onStrengthTimingChange
+        )
       }
-      val curSec = newStrengthTimingSec ?: (baseSec as Int)
-      CompactStepperRow(
-        label = label as String,
-        valueText = if (newItemSetMode == SetMode.NORMAL && newStrengthTimingSec == null) tr("Global", "Global") else formatSecondsShort(curSec),
-        canDecrease = curSec > (minSec as Int),
-        canIncrease = curSec < (maxSec as Int),
-        onDecrease = { onStrengthTimingChange(LiveTimerAdjuster.stepFixedSec(curSec, -15, minSec, maxSec)) },
-        onIncrease = { onStrengthTimingChange(LiveTimerAdjuster.stepFixedSec(curSec, 15, minSec, maxSec)) }
-      )
       if (newItemSetMode == SetMode.DENSE) {
         CompactField(tr("Quick KB Swap (optional, e.g. KB Swings)", "Quick-KB-Tausch (optional, z. B. KB Swings)"), newItemKbSwap, KeyboardType.Text, onKbSwapChange, Modifier.fillMaxWidth())
       }

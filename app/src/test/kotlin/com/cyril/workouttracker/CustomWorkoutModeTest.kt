@@ -215,4 +215,47 @@ class CustomWorkoutModeTest {
     assertNull(resolveSlidingSegmentKey(10f, 0, dayKeys, dayBounds))
     assertNull(resolveSlidingSegmentKey(10f, 334, emptyList(), dayBounds))
   }
+
+  @Test
+  fun sanitizedCustomModesCleanPipeIdsAndSplitDraftKeyReconcilesSafely() {
+    val dirtyMode = CustomWorkoutMode(
+      id = "  fast|kb  ",
+      name = "   ",
+      kinds = setOf(BlockKind.PLYO),
+      strengthSetModes = emptySet(),
+      halveNormalSets = true
+    )
+    val afterSave = SessionStateReducer.saveCustomWorkoutMode(PersistedAppState(), dirtyMode, nowEpochMs = 42L)
+    val saved = afterSave.customWorkoutModes.single()
+    assertEquals("fast_kb", saved.id)
+    assertEquals("Custom", saved.name)
+    assertEquals(false, saved.halveNormalSets)
+
+    val imported = SessionStateReducer.parseImportJson(
+      """{"seededVersion":1,"customWorkoutModes":[{"id":"pipe|id","name":"  Quick ","kinds":["STRENGTH"],"strengthSetModes":["NORMAL"],"halveNormalSets":true}]}"""
+    ).customWorkoutModes.single()
+    assertEquals("pipe_id", imported.id)
+    assertEquals("Quick", imported.name)
+    assertTrue(imported.halveNormalSets)
+
+    // Even if a legacy persisted draft key contained an extra '|', 3-part key splitting clears siblings and reconciles without downgrading to FULL
+    val legacyPipeMode = CustomWorkoutMode(id = "raw|pipe", name = "Plyo", kinds = setOf(BlockKind.PLYO))
+    val stateWithLegacy = PersistedAppState(templates = mapOf("A_1" to templateA1), customWorkoutModes = listOf(legacyPipeMode))
+    val pipeDraftKey = "2026-12-25|A_1|CUSTOM_raw|pipe"
+    val siblingFullKey = "2026-12-25|A_1|FULL"
+    val allDrafts = mapOf(
+      pipeDraftKey to WorkoutDraftBuilder.buildCustomDrafts(templateA1, legacyPipeMode, emptyMap()),
+      siblingFullKey to WorkoutDraftBuilder.buildDrafts(templateA1, WorkoutTimeMode.FULL, emptyMap())
+    )
+    val (reconciled, reconciledKeys) = WorkoutDraftBuilder.reconcileDirtyDraftsOnTemplateEdit(
+      templateA1, stateWithLegacy, allDrafts, setOf(pipeDraftKey)
+    )
+    assertEquals(listOf("plyo_1"), reconciled[pipeDraftKey]?.map { it.itemId })
+    assertEquals(setOf(pipeDraftKey), reconciledKeys)
+
+    val (cleared, clearedKeys) = WorkoutDraftBuilder.clearCompletedOrResetSlotDrafts(
+      pipeDraftKey, "A_1", "CUSTOM_ACTIVE", allDrafts, setOf(pipeDraftKey, siblingFullKey)
+    )
+    assertTrue(cleared.isEmpty() && clearedKeys.isEmpty())
+  }
 }

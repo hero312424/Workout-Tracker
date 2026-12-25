@@ -225,12 +225,14 @@ internal sealed interface RuntimeTimerSession {
       val acc = accumulatedMs + elapsedSince(lastStartRealtimeMs, nowMs)
       return TimerStepResult(copy(accumulatedMs = acc), current.copy(snapshot = evaluate(acc, false)))
     }
-    /** Ignored (null) while paused or completed so no 0 s ghost splits are created. */
+    /** Ignored (null) during prep, while paused, or once completed so splits measure post-prep work only. */
     fun incrementManualRound(current: ActiveTimerUiState.Wod, nowMs: Long, takeRoundHrBpm: () -> Int = { 0 }): TimerStepResult? {
       if (!current.isRunning) return null
-      val next = copy(manualCounter = manualCounter + 1)
       val elapsed = accumulatedMs + elapsedSince(lastStartRealtimeMs, nowMs)
-      val cumSec = maxOf((elapsed / 1000L).toInt(), (current.roundCumSec.lastOrNull() ?: 0) + 1)
+      val prepMs = preset.prepCountdownSec.coerceAtLeast(0) * 1000L
+      if (elapsed < prepMs) return null
+      val next = copy(manualCounter = manualCounter + 1)
+      val cumSec = maxOf(((elapsed - prepMs) / 1000L).toInt(), (current.roundCumSec.lastOrNull() ?: 0) + 1)
       return TimerStepResult(next, current.copy(
         snapshot = next.evaluate(elapsed, true),
         roundCumSec = current.roundCumSec + cumSec, roundAvgHrBpm = current.roundAvgHrBpm + takeRoundHrBpm()

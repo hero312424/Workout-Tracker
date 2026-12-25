@@ -87,23 +87,55 @@ internal fun CompactStepperRow(
         Text(valueText, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 1, softWrap = false)
       }
       Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalButton(
-          onClick = onDecrease,
-          enabled = canDecrease,
-          shape = CircleShape,
-          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-          modifier = Modifier.height(28.dp)
-        ) { Text("−", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold) }
-        FilledTonalButton(
-          onClick = onIncrease,
-          enabled = canIncrease,
-          shape = CircleShape,
-          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-          modifier = Modifier.height(28.dp)
-        ) { Text("+", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold) }
+        listOf("−" to (canDecrease to onDecrease), "+" to (canIncrease to onIncrease)).forEach { (sym, cfg) ->
+          FilledTonalButton(
+            onClick = cfg.second, enabled = cfg.first, shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(28.dp)
+          ) { Text(sym, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold) }
+        }
       }
     }
   }
+}
+
+@Composable
+internal fun FixedSecStepperRow(
+  label: String,
+  seconds: Int,
+  minSec: Int,
+  maxSec: Int,
+  valueOverride: String? = null,
+  stepSec: Int = 15,
+  modifier: Modifier = Modifier,
+  onStep: (Int) -> Unit
+) {
+  CompactStepperRow(
+    label = label,
+    valueText = valueOverride ?: formatSecondsShort(seconds),
+    canDecrease = seconds > minSec,
+    canIncrease = seconds < maxSec,
+    onDecrease = { onStep(LiveTimerAdjuster.stepFixedSec(seconds, -stepSec, minSec, maxSec)) },
+    onIncrease = { onStep(LiveTimerAdjuster.stepFixedSec(seconds, stepSec, minSec, maxSec)) },
+    modifier = modifier
+  )
+}
+
+@Composable
+private fun SetCountStepperRow(
+  label: String,
+  count: Int,
+  modifier: Modifier = Modifier,
+  onResize: (Int) -> Unit
+) {
+  CompactStepperRow(
+    label = label,
+    valueText = "$count",
+    canDecrease = count > LiveTimerAdjuster.MIN_SETS,
+    canIncrease = count < LiveTimerAdjuster.MAX_SETS,
+    onDecrease = { onResize(count - 1) },
+    onIncrease = { onResize(count + 1) },
+    modifier = modifier
+  )
 }
 
 @Composable
@@ -123,80 +155,33 @@ internal fun StrengthTimerAdjustStrip(
       val rounds = LiveTimerAdjuster.effectiveDenseRounds(draft)
       val intervalSec = LiveTimerAdjuster.effectiveDenseIntervalSec(draft)
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompactStepperRow(
-          label = tr("Rounds", "Runden"),
-          valueText = "$rounds",
-          canDecrease = rounds > LiveTimerAdjuster.MIN_SETS,
-          canIncrease = rounds < LiveTimerAdjuster.MAX_SETS,
-          onDecrease = { onUpdate(LiveTimerAdjuster.resizeDraftSetCount(draft, rounds - 1, markCompletedOnEdit)) },
-          onIncrease = { onUpdate(LiveTimerAdjuster.resizeDraftSetCount(draft, rounds + 1, markCompletedOnEdit)) },
-          modifier = Modifier.weight(1f)
-        )
-        CompactStepperRow(
-          label = tr("Every", "Alle"),
-          valueText = formatSecondsShort(intervalSec),
-          canDecrease = intervalSec > LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC,
-          canIncrease = intervalSec < LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC,
-          onDecrease = {
-            val next = LiveTimerAdjuster.stepFixedSec(intervalSec, -15, LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC, LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC)
-            applyTiming { it.copy(workSecText = next.toString()) }
-          },
-          onIncrease = {
-            val next = LiveTimerAdjuster.stepFixedSec(intervalSec, 15, LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC, LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC)
-            applyTiming { it.copy(workSecText = next.toString()) }
-          },
-          modifier = Modifier.weight(1f)
-        )
+        SetCountStepperRow(tr("Rounds", "Runden"), rounds, Modifier.weight(1f)) {
+          onUpdate(LiveTimerAdjuster.resizeDraftSetCount(draft, it, markCompletedOnEdit))
+        }
+        FixedSecStepperRow(tr("Every", "Alle"), intervalSec, LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC, LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC, modifier = Modifier.weight(1f)) {
+          applyTiming { d -> d.copy(workSecText = it.toString()) }
+        }
       }
     }
     SetMode.THREE_X_MAX -> {
       val sets = LiveTimerAdjuster.effectiveFailureSets(draft)
       val restSec = LiveTimerAdjuster.effectiveFailureRestSec(draft)
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompactStepperRow(
-          label = tr("Sets", "Sätze"),
-          valueText = "$sets",
-          canDecrease = sets > LiveTimerAdjuster.MIN_SETS,
-          canIncrease = sets < LiveTimerAdjuster.MAX_SETS,
-          onDecrease = { onUpdate(LiveTimerAdjuster.resizeDraftSetCount(draft, sets - 1, markCompletedOnEdit)) },
-          onIncrease = { onUpdate(LiveTimerAdjuster.resizeDraftSetCount(draft, sets + 1, markCompletedOnEdit)) },
-          modifier = Modifier.weight(1f)
-        )
-        CompactStepperRow(
-          label = tr("Rest", "Pause"),
-          valueText = formatSecondsShort(restSec),
-          canDecrease = restSec > LiveTimerAdjuster.STRENGTH_MIN_REST_SEC,
-          canIncrease = restSec < LiveTimerAdjuster.STRENGTH_MAX_REST_SEC,
-          onDecrease = {
-            val next = LiveTimerAdjuster.stepFixedSec(restSec, -15, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC)
-            applyTiming { it.copy(restSecText = next.toString()) }
-          },
-          onIncrease = {
-            val next = LiveTimerAdjuster.stepFixedSec(restSec, 15, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC)
-            applyTiming { it.copy(restSecText = next.toString()) }
-          },
-          modifier = Modifier.weight(1f)
-        )
+        SetCountStepperRow(tr("Sets", "Sätze"), sets, Modifier.weight(1f)) {
+          onUpdate(LiveTimerAdjuster.resizeDraftSetCount(draft, it, markCompletedOnEdit))
+        }
+        FixedSecStepperRow(tr("Rest", "Pause"), restSec, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC, modifier = Modifier.weight(1f)) {
+          applyTiming { d -> d.copy(restSecText = it.toString()) }
+        }
       }
     }
-    SetMode.NORMAL -> {
-      val restSec = LiveTimerAdjuster.effectiveNormalRestSec(draft, globalNormalRestSec)
-      CompactStepperRow(
-        label = tr("Exercise Rest", "Satzpause"),
-        valueText = formatSecondsShort(restSec),
-        canDecrease = restSec > LiveTimerAdjuster.STRENGTH_MIN_REST_SEC,
-        canIncrease = restSec < LiveTimerAdjuster.STRENGTH_MAX_REST_SEC,
-        onDecrease = {
-          val next = LiveTimerAdjuster.stepFixedSec(restSec, -15, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC)
-          applyTiming { it.copy(restSecText = next.toString()) }
-        },
-        onIncrease = {
-          val next = LiveTimerAdjuster.stepFixedSec(restSec, 15, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC)
-          applyTiming { it.copy(restSecText = next.toString()) }
-        },
-        modifier = Modifier.fillMaxWidth()
-      )
-    }
+    SetMode.NORMAL -> FixedSecStepperRow(
+      label = tr("Exercise Rest", "Satzpause"),
+      seconds = LiveTimerAdjuster.effectiveNormalRestSec(draft, globalNormalRestSec),
+      minSec = LiveTimerAdjuster.STRENGTH_MIN_REST_SEC,
+      maxSec = LiveTimerAdjuster.STRENGTH_MAX_REST_SEC,
+      modifier = Modifier.fillMaxWidth()
+    ) { applyTiming { d -> d.copy(restSecText = it.toString()) } }
   }
 }
 
@@ -209,31 +194,24 @@ internal fun IntervalStepperStrip(
 ) {
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     CompactStepperRow(
-      label = tr("Rds", "Rd"),
-      valueText = "$rounds",
-      canDecrease = rounds > 1,
-      canIncrease = rounds < 99,
-      onDecrease = { onChange((rounds - 1).coerceAtLeast(1), workSec, restSec) },
-      onIncrease = { onChange((rounds + 1).coerceAtMost(99), workSec, restSec) },
-      modifier = Modifier.weight(0.9f)
+      tr("Rds", "Rd"), "$rounds", rounds > 1, rounds < 99,
+      { onChange((rounds - 1).coerceAtLeast(1), workSec, restSec) },
+      { onChange((rounds + 1).coerceAtMost(99), workSec, restSec) },
+      Modifier.weight(0.9f)
     )
     CompactStepperRow(
-      label = tr("Work", "Arbeit"),
-      valueText = formatSecondsShort(workSec),
-      canDecrease = workSec > LiveTimerAdjuster.INTERVAL_MIN_WORK_SEC,
-      canIncrease = workSec < LiveTimerAdjuster.INTERVAL_MAX_SEC,
-      onDecrease = { onChange(rounds, LiveTimerAdjuster.stepDurationSec(workSec, false, LiveTimerAdjuster.INTERVAL_MIN_WORK_SEC), restSec) },
-      onIncrease = { onChange(rounds, LiveTimerAdjuster.stepDurationSec(workSec, true, LiveTimerAdjuster.INTERVAL_MIN_WORK_SEC), restSec) },
-      modifier = Modifier.weight(1.05f)
+      tr("Work", "Arbeit"), formatSecondsShort(workSec),
+      workSec > LiveTimerAdjuster.INTERVAL_MIN_WORK_SEC, workSec < LiveTimerAdjuster.INTERVAL_MAX_SEC,
+      { onChange(rounds, LiveTimerAdjuster.stepDurationSec(workSec, false, LiveTimerAdjuster.INTERVAL_MIN_WORK_SEC), restSec) },
+      { onChange(rounds, LiveTimerAdjuster.stepDurationSec(workSec, true, LiveTimerAdjuster.INTERVAL_MIN_WORK_SEC), restSec) },
+      Modifier.weight(1.05f)
     )
     CompactStepperRow(
-      label = tr("Rest", "Pause"),
-      valueText = formatSecondsShort(restSec),
-      canDecrease = restSec > LiveTimerAdjuster.INTERVAL_MIN_REST_SEC,
-      canIncrease = restSec < LiveTimerAdjuster.INTERVAL_MAX_SEC,
-      onDecrease = { onChange(rounds, workSec, LiveTimerAdjuster.stepDurationSec(restSec, false, LiveTimerAdjuster.INTERVAL_MIN_REST_SEC)) },
-      onIncrease = { onChange(rounds, workSec, LiveTimerAdjuster.stepDurationSec(restSec, true, LiveTimerAdjuster.INTERVAL_MIN_REST_SEC)) },
-      modifier = Modifier.weight(1.05f)
+      tr("Rest", "Pause"), formatSecondsShort(restSec),
+      restSec > LiveTimerAdjuster.INTERVAL_MIN_REST_SEC, restSec < LiveTimerAdjuster.INTERVAL_MAX_SEC,
+      { onChange(rounds, workSec, LiveTimerAdjuster.stepDurationSec(restSec, false, LiveTimerAdjuster.INTERVAL_MIN_REST_SEC)) },
+      { onChange(rounds, workSec, LiveTimerAdjuster.stepDurationSec(restSec, true, LiveTimerAdjuster.INTERVAL_MIN_REST_SEC)) },
+      Modifier.weight(1.05f)
     )
   }
 }
@@ -397,51 +375,32 @@ private fun TemplateStrengthInlineFields(item: TemplateItem, onUpdate: (Template
   val sets = (item.defaultSets ?: when (item.defaultSetMode) { SetMode.DENSE -> 5; SetMode.THREE_X_MAX -> 3; SetMode.NORMAL -> 2 })
     .coerceIn(LiveTimerAdjuster.MIN_SETS, LiveTimerAdjuster.MAX_SETS)
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-    CompactStepperRow(
-      label = tr("Sets", "Sätze"),
-      valueText = "$sets",
-      canDecrease = sets > LiveTimerAdjuster.MIN_SETS,
-      canIncrease = sets < LiveTimerAdjuster.MAX_SETS,
-      onDecrease = { onUpdate(item.copy(defaultSets = sets - 1)) },
-      onIncrease = { onUpdate(item.copy(defaultSets = sets + 1)) },
-      modifier = Modifier.weight(1f)
-    )
+    SetCountStepperRow(tr("Sets", "Sätze"), sets, Modifier.weight(1f)) { onUpdate(item.copy(defaultSets = it)) }
     CompactField(tr("Reps", "Wdh."), item.defaultReps, KeyboardType.Text, { onUpdate(item.copy(defaultReps = it)) }, Modifier.weight(1f))
   }
   when (item.defaultSetMode) {
     SetMode.DENSE -> {
       val interval = (item.defaultWorkSec ?: 60).coerceIn(LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC, LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC)
-      CompactStepperRow(
-        label = tr("5D Cadence", "5D Intervall"),
-        valueText = formatSecondsShort(interval),
-        canDecrease = interval > LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC,
-        canIncrease = interval < LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC,
-        onDecrease = { onUpdate(item.copy(defaultWorkSec = LiveTimerAdjuster.stepFixedSec(interval, -15, LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC, LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC))) },
-        onIncrease = { onUpdate(item.copy(defaultWorkSec = LiveTimerAdjuster.stepFixedSec(interval, 15, LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC, LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC))) }
-      )
+      FixedSecStepperRow(tr("5D Cadence", "5D Intervall"), interval, LiveTimerAdjuster.DENSE_MIN_INTERVAL_SEC, LiveTimerAdjuster.DENSE_MAX_INTERVAL_SEC) {
+        onUpdate(item.copy(defaultWorkSec = it))
+      }
       CompactField(tr("Quick KB Swap (optional)", "Quick-KB-Tausch (optional)"), item.kbSwapName, KeyboardType.Text, { onUpdate(item.copy(kbSwapName = it)) }, Modifier.fillMaxWidth())
     }
     SetMode.THREE_X_MAX -> {
       val rest = (item.defaultRestSec ?: 60).coerceIn(LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC)
-      CompactStepperRow(
-        label = tr("Rest Break", "Satzpause"),
-        valueText = formatSecondsShort(rest),
-        canDecrease = rest > LiveTimerAdjuster.STRENGTH_MIN_REST_SEC,
-        canIncrease = rest < LiveTimerAdjuster.STRENGTH_MAX_REST_SEC,
-        onDecrease = { onUpdate(item.copy(defaultRestSec = LiveTimerAdjuster.stepFixedSec(rest, -15, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC))) },
-        onIncrease = { onUpdate(item.copy(defaultRestSec = LiveTimerAdjuster.stepFixedSec(rest, 15, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC))) }
-      )
+      FixedSecStepperRow(tr("Rest Break", "Satzpause"), rest, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC) {
+        onUpdate(item.copy(defaultRestSec = it))
+      }
     }
     SetMode.NORMAL -> {
       val rest = item.defaultRestSec
-      CompactStepperRow(
+      FixedSecStepperRow(
         label = tr("Exercise Rest (optional)", "Satzpause (optional)"),
-        valueText = rest?.let(::formatSecondsShort) ?: tr("Global", "Global"),
-        canDecrease = (rest ?: 120) > LiveTimerAdjuster.STRENGTH_MIN_REST_SEC,
-        canIncrease = (rest ?: 120) < LiveTimerAdjuster.STRENGTH_MAX_REST_SEC,
-        onDecrease = { onUpdate(item.copy(defaultRestSec = LiveTimerAdjuster.stepFixedSec(rest ?: 120, -15, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC))) },
-        onIncrease = { onUpdate(item.copy(defaultRestSec = LiveTimerAdjuster.stepFixedSec(rest ?: 120, 15, LiveTimerAdjuster.STRENGTH_MIN_REST_SEC, LiveTimerAdjuster.STRENGTH_MAX_REST_SEC))) }
-      )
+        seconds = rest ?: 120,
+        minSec = LiveTimerAdjuster.STRENGTH_MIN_REST_SEC,
+        maxSec = LiveTimerAdjuster.STRENGTH_MAX_REST_SEC,
+        valueOverride = if (rest == null) tr("Global", "Global") else null
+      ) { onUpdate(item.copy(defaultRestSec = it)) }
     }
   }
 }

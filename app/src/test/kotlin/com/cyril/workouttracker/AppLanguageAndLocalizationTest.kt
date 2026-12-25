@@ -116,6 +116,9 @@ class AppLanguageAndLocalizationTest {
     assertEquals("Monday A • ½ Sets", localizeTemplateDisplayTitle("Monday A • ½ Sets", AppLanguage.EN))
     assertEquals("Montag A • Quick KB", localizeTemplateDisplayTitle("Monday A • Quick KB", AppLanguage.DE))
     assertEquals("Montag A • Plyo + 5D", localizeTemplateDisplayTitle("Monday A • Plyo + 5D", AppLanguage.DE))
+    assertEquals("Montag A • Express", localizeTemplateDisplayTitle("Monday A • Express", AppLanguage.DE))
+    assertEquals("Monday A • Express", localizeTemplateDisplayTitle("Monday A • Express", AppLanguage.EN))
+    assertEquals("Lower Body Hypertrophy • Express", localizeTemplateDisplayTitle("Lower Body Hypertrophy • Express", AppLanguage.DE))
     assertEquals("Lower Body Hypertrophy • ½ Sätze", localizeTemplateDisplayTitle("Lower Body Hypertrophy • ½ Sets", AppLanguage.DE))
 
     // Custom titles and stored clean seed remain untouched

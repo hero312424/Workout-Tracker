@@ -8,6 +8,9 @@ import com.cyril.workouttracker.data.DriveSyncStatus
 import com.cyril.workouttracker.data.DriveVaultConfig
 import com.cyril.workouttracker.data.GitHubReleaseEvaluator
 import com.cyril.workouttracker.data.ImportBackupResult
+import com.cyril.workouttracker.data.runSuspendCatching
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -335,6 +338,30 @@ class VaultAndApkSyncControllerTest {
       controller.bindNewDriveVaultUri("content://drive/vault/denied")
       yield()
       assertEquals("Permission denied", notices.last())
+    }
+  }
+
+  @Test
+  fun `runSuspendCatching and APK actions surface real errors but rethrow CancellationException without bogus notices`() {
+    assertEquals(42, runSuspendCatching { 42 }.getOrNull())
+    assertTrue(runSuspendCatching<Int> { throw IOException("HTTP 503") }.exceptionOrNull() is IOException)
+    assertThrows<CancellationException> {
+      runSuspendCatching { throw CancellationException("Scope cancelled") }
+    }
+
+    runControllerTest { controller, _, apk, notices, _ ->
+      // State 1: Real failure posts notice
+      apk.nextCheckResult = Result.failure(IOException("GitHub returned HTTP 503."))
+      controller.triggerManualApkUpdateCheck()
+      yield()
+      assertEquals(listOf("GitHub returned HTTP 503."), notices)
+
+      // State 2: CancellationException is rethrown to scope and never flashes an error notice
+      notices.clear()
+      apk.nextCheckResult = Result.failure(CancellationException("Scope cancelled"))
+      controller.triggerManualApkUpdateCheck()
+      yield()
+      assertTrue(notices.isEmpty())
     }
   }
 }

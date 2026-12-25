@@ -58,6 +58,11 @@ fun localizeTemplateDisplayTitle(rawTitle: String, lang: AppLanguage): String {
     val localizedBase = DEFAULT_TEMPLATE_TITLES_DE[base] ?: base
     return "$localizedBase${matchedMode.sessionSuffix(AppLanguage.DE)}"
   }
+  val sepIdx = rawTitle.indexOf(" • ")
+  if (sepIdx > 0) {
+    val base = rawTitle.substring(0, sepIdx)
+    DEFAULT_TEMPLATE_TITLES_DE[base]?.let { return "$it${rawTitle.substring(sepIdx)}" }
+  }
   return DEFAULT_TEMPLATE_TITLES_DE[rawTitle] ?: rawTitle
 }
 

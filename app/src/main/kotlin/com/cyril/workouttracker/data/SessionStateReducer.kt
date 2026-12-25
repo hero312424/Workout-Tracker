@@ -166,7 +166,7 @@ object SessionStateReducer {
     mode: CustomWorkoutMode,
     nowEpochMs: Long = System.currentTimeMillis()
   ): PersistedAppState {
-    val stamped = mode.copy(updatedAtEpochMs = nowEpochMs)
+    val stamped = mode.sanitized().copy(updatedAtEpochMs = nowEpochMs)
     val deletedAt = current.deletedCustomModeIds[stamped.id]
     val nextTombstones = if (deletedAt != null && stamped.updatedAtEpochMs > deletedAt) {
       current.deletedCustomModeIds - stamped.id
@@ -385,7 +385,7 @@ object SessionStateReducer {
       seedBaselines = mergedSeedBaselines,
       latestByItem = mergedLatest,
       timerPresets = mergedPresets,
-      customWorkoutModes = mergedCustomModes,
+      customWorkoutModes = mergedCustomModes.map { it.sanitized() },
       deletedSessionIds = mergedDeletedSessions,
       deletedPresetIds = mergedDeletedPresets,
       deletedCustomModeIds = mergedDeletedCustomModes
@@ -404,7 +404,10 @@ object SessionStateReducer {
       "File is not a valid Workout Tracker JSON backup."
     }
     val decoded = prettyJson.decodeFromJsonElement<PersistedAppState>(obj)
-    return decoded.copy(settings = decoded.settings.sanitized())
+    return decoded.copy(
+      settings = decoded.settings.sanitized(),
+      customWorkoutModes = decoded.customWorkoutModes.map { it.sanitized() }
+    )
   }
 
   fun decodeBackupBytes(rawBytes: ByteArray, candidateKey: String?): BackupDecodeOutcome {

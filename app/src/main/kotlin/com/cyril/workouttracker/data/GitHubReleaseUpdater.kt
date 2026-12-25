@@ -14,6 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -274,80 +275,55 @@ class GitHubReleaseUpdater(
         return@withLock Result.failure(IllegalStateException("GitHub release repo is not configured."))
       }
       val previousStatus = _status.value
-      if (force || previousStatus !is ApkUpdateStatus.UpdateAvailable) {
-        _status.value = ApkUpdateStatus.Checking
-      }
-      runCatching {
-        val rawJson = fetchManifestText(GitHubReleaseEvaluator.manifestUrl(repoSlug))
-        val manifest = GitHubReleaseEvaluator.parseManifest(rawJson).getOrThrow()
+      if (force || previousStatus !is ApkUpdateStatus.UpdateAvailable) _status.value = ApkUpdateStatus.Checking
+      runUpdaterOp(onAbort = { _status.value = previousStatus }) {
+        val manifest = GitHubReleaseEvaluator.parseManifest(fetchManifestText(GitHubReleaseEvaluator.manifestUrl(repoSlug))).getOrThrow()
         val (installedCode, installedName) = readInstalledVersion()
         val now = System.currentTimeMillis()
-        val evaluated = GitHubReleaseEvaluator.evaluateManifest(
-          installedPackageName = appContext.packageName,
-          installedVersionCode = installedCode,
-          installedVersionName = installedName,
-          manifest = manifest,
-          checkedAtEpochMs = now
-        ).getOrThrow()
-
-        if (evaluated is ApkUpdateStatus.UpToDate) {
-          runCatching { if (stagedApkFile.exists()) stagedApkFile.delete() }
-        }
+        val evaluated = GitHubReleaseEvaluator.evaluateManifest(appContext.packageName, installedCode, installedName, manifest, now).getOrThrow()
+        if (evaluated is ApkUpdateStatus.UpToDate) runCatching { if (stagedApkFile.exists()) stagedApkFile.delete() }
         cachedManifest = manifest
         cacheStore.saveAtomic(GitHubReleaseCache(now, manifest))
         _lastCheckedEpochMs.value = now
         _status.value = evaluated
         evaluated
       }.onFailure { err ->
-        if (force) {
-          _status.value = ApkUpdateStatus.Error(err.message ?: "Failed to check GitHub Releases.")
-        } else {
-          _status.value = previousStatus
-        }
+        _status.value = if (force) ApkUpdateStatus.Error(err.message ?: "Failed to check GitHub Releases.") else previousStatus
       }
     }
   }
 
   suspend fun downloadAndBuildInstallIntent(context: Context): Result<Intent> = withContext(Dispatchers.IO) {
     mutex.withLock {
-      if (!isConfigured) {
-        return@withLock Result.failure(IllegalStateException("GitHub release repo is not configured."))
-      }
+      if (!isConfigured) return@withLock Result.failure(IllegalStateException("GitHub release repo is not configured."))
       val (installedCode, installedName) = readInstalledVersion()
       val target = resolvePendingUpdate(installedCode, installedName)
         ?: return@withLock Result.failure(IllegalStateException("No update available — tap Check Now."))
-
-      if (isStagedApkValid(installedCode, target)) {
-        return@withLock buildInstallIntent(context)
-      }
+      if (isStagedApkValid(installedCode, target)) return@withLock buildInstallIntent(context)
 
       val candidateFile = File(updatesDir, "candidate_update.apk")
       _status.value = ApkUpdateStatus.Downloading(target.remoteVersionName, progressPercent = 0)
-      runCatching {
-        val actualSha256 = downloadApkFile(
-          url = GitHubReleaseEvaluator.apkAssetUrl(repoSlug, target.apkFileName),
-          dest = candidateFile
-        ) { pct ->
+      val resetCandidate = { runCatching { candidateFile.delete() }; _status.value = target }
+      runUpdaterOp(onAbort = resetCandidate) {
+        val actualSha256 = downloadApkFile(GitHubReleaseEvaluator.apkAssetUrl(repoSlug, target.apkFileName), candidateFile) { pct ->
           _status.value = ApkUpdateStatus.Downloading(target.remoteVersionName, pct)
         }
         val (archivePkg, archiveCode) = readArchiveVersion(candidateFile)
         GitHubReleaseEvaluator.validateDownloadedArchive(
-          installedPackageName = appContext.packageName,
-          installedVersionCode = installedCode,
-          expectedVersionCode = target.remoteVersionCode,
-          expectedSha256 = target.sha256,
-          actualSha256 = actualSha256,
-          archivePackageName = archivePkg,
-          archiveVersionCode = archiveCode
+          appContext.packageName, installedCode, target.remoteVersionCode, target.sha256, actualSha256, archivePkg, archiveCode
         ).getOrThrow()
         promoteCandidateToStaged(candidateFile)
         _status.value = target
         buildInstallIntent(context).getOrThrow()
-      }.onFailure {
-        runCatching { candidateFile.delete() }
-        _status.value = target
-      }
+      }.onFailure { resetCandidate() }
     }
+  }
+
+  private inline fun <T> runUpdaterOp(onAbort: () -> Unit, block: () -> T): Result<T> = try {
+    runSuspendCatching(block)
+  } catch (ce: CancellationException) {
+    onAbort()
+    throw ce
   }
 
   private fun resolvePendingUpdate(installedCode: Long, installedName: String): ApkUpdateStatus.UpdateAvailable? {

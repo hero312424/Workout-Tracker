@@ -301,7 +301,22 @@ data class CustomWorkoutMode(
   val strengthSetModes: Set<SetMode> = SetMode.entries.toSet(),
   val halveNormalSets: Boolean = false,
   val updatedAtEpochMs: Long = 0L
-)
+) {
+  fun sanitized(): CustomWorkoutMode {
+    val cleanId = id.trim().replace('|', '_').ifEmpty { "cm_default" }
+    val cleanName = name.trim().ifEmpty { "Custom" }
+    val cleanKinds = kinds.ifEmpty { setOf(BlockKind.STRENGTH) }
+    val hasStrength = BlockKind.STRENGTH in cleanKinds
+    val cleanSetModes = if (hasStrength) strengthSetModes.ifEmpty { SetMode.entries.toSet() } else SetMode.entries.toSet()
+    return copy(
+      id = cleanId,
+      name = cleanName,
+      kinds = cleanKinds,
+      strengthSetModes = cleanSetModes,
+      halveNormalSets = halveNormalSets && hasStrength && SetMode.NORMAL in cleanSetModes
+    )
+  }
+}
 
 @Serializable
 data class ActiveWorkoutDraftsSnapshot(

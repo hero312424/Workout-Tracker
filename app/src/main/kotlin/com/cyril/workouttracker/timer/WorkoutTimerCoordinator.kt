@@ -79,8 +79,17 @@ object WorkoutTimerCoordinator {
     syncTickJob()
   }
 
+  private fun clearRoundHrOnPrepExit(prev: ActiveTimerUiState, next: ActiveTimerUiState) {
+    if ((prev as? ActiveTimerUiState.Wod)?.snapshot?.phaseKind == ActivePhaseKind.PREP &&
+      (next as? ActiveTimerUiState.Wod)?.snapshot?.phaseKind != ActivePhaseKind.PREP
+    ) {
+      HeartRateMonitorCoordinator.takeRoundAvgHr()
+    }
+  }
+
   private fun applyMutation(context: Context?, step: TimerStepResult, syncServiceNow: Boolean = true) {
     rememberContext(context)
+    clearRoundHrOnPrepExit(_timerState.value, step.uiState)
     runtimeSession = step.session
     _timerState.value = step.uiState
     if (step.cue != SoundCueType.NONE) playCue(context ?: appContext, step.cue)
@@ -120,6 +129,7 @@ object WorkoutTimerCoordinator {
     val session = runtimeSession ?: return false
     if (!current.isRunning || current.isCompleted) return false
     val step = session.tick(current, realtimeClock()) ?: return false
+    clearRoundHrOnPrepExit(current, step.uiState)
     runtimeSession = step.session
     _timerState.value = step.uiState
     if (step.cue != SoundCueType.NONE) playCue(appContext, step.cue)

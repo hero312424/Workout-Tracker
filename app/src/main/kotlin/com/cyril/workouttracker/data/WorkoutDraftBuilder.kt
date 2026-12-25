@@ -17,6 +17,8 @@ object WorkoutDraftBuilder {
 
   const val CUSTOM_MODE_KEY_PREFIX = "CUSTOM_"
 
+  private fun splitDraftKey(key: String): List<String> = key.split('|', limit = 3)
+
   fun sharedKbItemId(kbSwapName: String): String =
     "kb_${TemplateQuickImportParser.slugify(kbSwapName)}"
 
@@ -435,7 +437,8 @@ object WorkoutDraftBuilder {
     if (slotKey == customSlotKey) {
       return (draftsBySlot - customSlotKey) to (activeDraftKeys - customSlotKey)
     }
-    val dateSlotPrefix = "${draftKey.substringBeforeLast('|')}|"
+    val parts = splitDraftKey(draftKey)
+    val dateSlotPrefix = if (parts.size >= 2) "${parts[0]}|${parts[1]}|" else "${draftKey.substringBeforeLast('|')}|"
     val remainingDirty = activeDraftKeys
       .filterNot { it == draftKey || it.startsWith(dateSlotPrefix) }
       .toSet()
@@ -465,7 +468,7 @@ object WorkoutDraftBuilder {
     activeDraftKeys.filter { it.contains(slotMarker) }.forEach { key ->
       val existing = draftsBySlot[key].orEmpty()
       val existingById = existing.associateBy { it.itemId }
-      val keySuffix = key.substringAfterLast('|')
+      val keySuffix = splitDraftKey(key).getOrElse(2) { key.substringAfterLast('|') }
       val customMode = if (keySuffix.startsWith(CUSTOM_MODE_KEY_PREFIX)) {
         resolveEffectiveCustomMode(updatedTemplate, state.customWorkoutModes, keySuffix.removePrefix(CUSTOM_MODE_KEY_PREFIX))
       } else null
@@ -509,7 +512,8 @@ object WorkoutDraftBuilder {
     draftsBySlot: Map<String, List<DraftEntryInput>>,
     activeDraftKeys: Set<String>
   ): Pair<Map<String, List<DraftEntryInput>>, Set<String>> {
-    val suffix = "|$CUSTOM_MODE_KEY_PREFIX${mode.id}"
+    val cleanMode = mode.sanitized()
+    val suffix = "|$CUSTOM_MODE_KEY_PREFIX${cleanMode.id}"
     val nextDrafts = LinkedHashMap<String, List<DraftEntryInput>>()
     val nextActive = LinkedHashSet<String>()
     draftsBySlot.forEach { (key, list) ->
@@ -520,12 +524,12 @@ object WorkoutDraftBuilder {
     }
     activeDraftKeys.filterNot { it.endsWith(suffix) }.forEach { nextActive += it }
     activeDraftKeys.filter { it.endsWith(suffix) }.forEach { key ->
-      val template = key.split('|').getOrNull(1)?.let { state.templates[it] } ?: return@forEach
-      if (matchingItems(template, mode).isEmpty()) return@forEach
+      val template = splitDraftKey(key).getOrNull(1)?.let { state.templates[it] } ?: return@forEach
+      if (matchingItems(template, cleanMode).isEmpty()) return@forEach
       val existing = draftsBySlot[key].orEmpty()
       val existingById = existing.associateBy { it.itemId }
       val fresh = buildCustomDrafts(
-        template, mode, state.latestByItem, state.settings.weightStepKg, state.settings.repStep,
+        template, cleanMode, state.latestByItem, state.settings.weightStepKg, state.settings.repStep,
         state.sessions, state.seedBaselines, state.settings.defaultStrengthProgressionSignal
       )
       val reconciled = fresh.map { existingById[it.itemId] ?: it } + existing.filter { it.itemId.startsWith("adhoc_") }

@@ -7,8 +7,17 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+
+internal inline fun <T> runSuspendCatching(block: () -> T): Result<T> = try {
+  Result.success(block())
+} catch (err: CancellationException) {
+  throw err
+} catch (err: Throwable) {
+  Result.failure(err)
+}
 
 internal const val MAX_BACKUP_READ_BYTES = 32 * 1024 * 1024
 
@@ -70,8 +79,11 @@ internal fun writeTextAtomic(file: File, content: String) {
   val tmp = File(parent, "${file.name}.tmp")
   tmp.writeText(content)
   if (!tmp.renameTo(file)) {
-    file.writeText(tmp.readText())
-    tmp.delete()
+    try {
+      file.writeText(content)
+    } finally {
+      tmp.delete()
+    }
   }
 }
 

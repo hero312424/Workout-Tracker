@@ -54,6 +54,7 @@ import com.cyril.workouttracker.data.WorkoutSession
 import com.cyril.workouttracker.data.formatSecondsShort
 import com.cyril.workouttracker.timer.RoundSplits
 import com.cyril.workouttracker.hr.HrZone
+import com.cyril.workouttracker.i18n.AppLanguage
 import com.cyril.workouttracker.i18n.LocalAppLanguage
 import com.cyril.workouttracker.i18n.localizeTemplateDisplayTitle
 import com.cyril.workouttracker.i18n.tr
@@ -76,16 +77,7 @@ fun HistoryScreen(viewModel: AppViewModel) {
     ExerciseProgressionAnalyzer.analyzeForSearchQuery(appState.sessions, searchQuery)
   }
   val filteredSessions = remember(appState.sessions, searchQuery, lang) {
-    val q = searchQuery.trim()
-    if (q.isEmpty()) appState.sessions else appState.sessions.filter { session ->
-      session.title.contains(q, ignoreCase = true) ||
-        localizeTemplateDisplayTitle(session.title, lang).contains(q, ignoreCase = true) ||
-        session.entries.any { entry ->
-          entry.exerciseName.contains(q, ignoreCase = true) ||
-            entry.difficultyNote.contains(q, ignoreCase = true) ||
-            entry.wodConfig?.movements?.any { it.exerciseName.contains(q, ignoreCase = true) } == true
-        }
-    }
+    filterHistorySessions(appState.sessions, searchQuery, lang)
   }
 
   LazyColumn(
@@ -144,6 +136,24 @@ fun HistoryScreen(viewModel: AppViewModel) {
 
   inspectingProgressionSummary?.let { summary ->
     ExerciseProgressionSheet(summary = summary, onDismiss = { inspectingProgressionSummary = null })
+  }
+}
+
+private fun filterHistorySessions(
+  sessions: List<WorkoutSession>,
+  rawQuery: String,
+  lang: AppLanguage
+): List<WorkoutSession> {
+  val q = rawQuery.trim()
+  if (q.isEmpty()) return sessions
+  return sessions.filter { session ->
+    session.title.contains(q, ignoreCase = true) ||
+      localizeTemplateDisplayTitle(session.title, lang).contains(q, ignoreCase = true) ||
+      session.entries.any { entry ->
+        entry.exerciseName.contains(q, ignoreCase = true) ||
+          entry.difficultyNote.contains(q, ignoreCase = true) ||
+          entry.wodConfig?.movements?.any { it.exerciseName.contains(q, ignoreCase = true) } == true
+      }
   }
 }
 
@@ -340,8 +350,9 @@ private fun SessionEditorSheetContent(
       value = title, onValueChange = { title = it }, label = { Text(tr("Session Title", "Titel der Einheit")) },
       singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
     )
-    if (sessionRpe != null) SessionRpeSlider(rpe = sessionRpe!!, onRpeChange = { sessionRpe = it })
-    else TextButton(onClick = { sessionRpe = WorkoutSession.DEFAULT_RPE }, contentPadding = PaddingValues(0.dp)) {
+    sessionRpe?.let { rpe ->
+      SessionRpeSlider(rpe = rpe, onRpeChange = { sessionRpe = it })
+    } ?: TextButton(onClick = { sessionRpe = WorkoutSession.DEFAULT_RPE }, contentPadding = PaddingValues(0.dp)) {
       Text(tr("+ Add Session RPE", "+ Session-RPE hinzufügen"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

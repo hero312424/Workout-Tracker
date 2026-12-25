@@ -27,14 +27,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private inline fun <T> runSuspendCatching(block: () -> T): Result<T> = try {
-  Result.success(block())
-} catch (err: CancellationException) {
-  throw err
-} catch (err: Throwable) {
-  Result.failure(err)
-}
-
 internal const val RESUME_SYNC_DEBOUNCE_MS = 30_000L
 
 internal fun shouldSyncVaultOnResume(
@@ -91,7 +83,8 @@ internal fun hydrateLoadedOrSeedState(loaded: PersistedAppState?): PersistedAppS
   if (loaded != null) {
     return loaded.copy(
       settings = loaded.settings.sanitized(),
-      templates = loaded.templates.ifEmpty { SeedTemplates.buildCleanSeed().templates }
+      templates = loaded.templates.ifEmpty { SeedTemplates.buildCleanSeed().templates },
+      customWorkoutModes = loaded.customWorkoutModes.map { it.sanitized() }
     )
   }
   val seed = SeedTemplates.buildCleanSeed()
